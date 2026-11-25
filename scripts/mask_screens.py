@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Mask real names/phones/emails with demo data in IPDial screenshots."""
+"""Mask real names/phones/emails with demo data in VOXA screenshots."""
 from PIL import Image, ImageDraw, ImageFont
 import statistics
 
-SCREENS = "/Users/igeneration/AndroidStudioProjects/ipdial/IPDial/hosting/public/screens"
+SCREENS = "/Users/igeneration/AndroidStudioProjects/voxa/VOXA/hosting/public/screens"
 FONT = "/System/Library/Fonts/Helvetica.ttc"
 
 TEXT_DARK = (24, 32, 34)       # onSurface dark

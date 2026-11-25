@@ -98,7 +98,7 @@ val VoxaTypography = Typography(
 )
 
 // Material 3 Expressive generous corner radii
-val IPDialShapes = Shapes(
+val VoxaShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small      = RoundedCornerShape(14.dp),
     medium     = RoundedCornerShape(20.dp),

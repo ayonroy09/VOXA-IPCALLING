@@ -9,8 +9,8 @@ import java.net.URL
 
 object UpdateChecker {
     private const val TAG = "UpdateChecker"
-    // Set this to your own GitHub releases API URL when publishing Voxa releases
-    private const val GITHUB_API_URL = ""
+    // Latest-release API for this project's GitHub repository
+    private const val GITHUB_API_URL = "https://api.github.com/repos/ayonroy09/VOXA-IPCALLING/releases/latest"
 
     data class GitHubRelease(
         @SerializedName("tag_name") val tagName: String,

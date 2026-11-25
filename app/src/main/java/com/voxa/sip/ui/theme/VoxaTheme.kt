@@ -305,7 +305,7 @@ fun VoxaTheme(
             MaterialTheme(
                 colorScheme = colorScheme,
                 typography = scaledTypography,
-                shapes = IPDialShapes
+                shapes = VoxaShapes
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     GlassBackground(mode = glassMode)

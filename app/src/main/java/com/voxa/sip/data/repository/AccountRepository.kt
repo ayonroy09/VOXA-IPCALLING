@@ -173,7 +173,7 @@ class AccountRepository(private val context: Context) {
 
     fun builtInRingtoneUri(): String =
         ContentResolver.SCHEME_ANDROID_RESOURCE + "://" +
-            context.packageName + "/" + R.raw.ipdial_ringtone
+            context.packageName + "/" + R.raw.voxa_ringtone
 
     val themeMode: Flow<ThemeMode> = context.dataStore.data.map { prefs ->
         try { ThemeMode.valueOf(prefs[themeKey] ?: "Dark") } catch (_: Exception) { ThemeMode.Dark }

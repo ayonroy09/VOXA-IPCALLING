@@ -294,9 +294,9 @@ class SipCallDelegate(
                 // So: gate it to debug builds, run it on a background thread, and bail
                 // out as soon as the call is no longer active.
                 if (newState == CallState.CONFIRMED && !mediaDumpScheduled && com.voxa.sip.BuildConfig.DEBUG
-                        && System.getProperty("ipdial.mediaDump") == "1") {
+                        && System.getProperty("voxa.mediaDump") == "1") {
                     mediaDumpScheduled = true
-                    log("ONCALLSTATE CONFIRMED: scheduling media dump in 6s (debug only; ipdial.mediaDump=1)", false)
+                    log("ONCALLSTATE CONFIRMED: scheduling media dump in 6s (debug only; voxa.mediaDump=1)", false)
                     val dumpCall = this
                     val dumpCallId = currentCallId
                     CoroutineScope(Dispatchers.IO).launch {

@@ -29,7 +29,7 @@
 ## Completed Milestones (Phases 1–3)
 
 1. **Rebrand, Cleanup & Build Modernization**
-   - Migrated package from legacy IPDial to `com.voxa.sip`, removed Start.io ads, SupportKori banners, and third-party Telegram cards.
+   - Migrated package from legacy VOXA to `com.voxa.sip`, removed Start.io ads, SupportKori banners, and third-party Telegram cards.
    - Upgraded build to AGP `9.1.1`, Kotlin `2.3.10`, KSP `2.3.6`, `compileSdk 36`, added `gradlew.bat` and `gradle.properties` (`-Xmx3072m`).
    - Designed new adaptive vector launcher icon (`ic_launcher_foreground.xml` / `ic_launcher_background.xml`) and matching pure-white monochrome notification/Telecom icon (`ic_notif_call.xml`).
 
