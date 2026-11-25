@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.voxa.sip.data.model.ThemeMode
+import com.voxa.sip.ui.theme.VoxaBlue
 import com.voxa.sip.ui.theme.VoxaTheme
 
 /**
@@ -136,7 +137,7 @@ private fun CallChooserOverlay(
                 Surface(
                     onClick = onPickVoxa,
                     shape = RoundedCornerShape(16.dp),
-                    color = Color(0xFF10B981).copy(alpha = 0.16f),
+                    color = VoxaBlue.copy(alpha = 0.16f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -147,7 +148,7 @@ private fun CallChooserOverlay(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF10B981)),
+                                .background(VoxaBlue),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(Icons.Default.Lock, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
@@ -155,9 +156,9 @@ private fun CallChooserOverlay(
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text("Call via Voxa SIP", fontWeight = FontWeight.SemiBold, color = Color.White)
-                            Text("Encrypted VoIP / Internet Calling", style = MaterialTheme.typography.bodySmall, color = Color(0xFF10B981))
+                            Text("Encrypted VoIP / Internet Calling", style = MaterialTheme.typography.bodySmall, color = VoxaBlue)
                         }
-                        Icon(Icons.Default.Phone, contentDescription = null, tint = Color(0xFF10B981))
+                        Icon(Icons.Default.Phone, contentDescription = null, tint = VoxaBlue)
                     }
                 }
 

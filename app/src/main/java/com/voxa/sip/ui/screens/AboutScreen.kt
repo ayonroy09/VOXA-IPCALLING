@@ -6,8 +6,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.*
@@ -74,7 +76,7 @@ fun AboutScreen(
             }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Voxa 3.0", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+                Text("Voxa 4.0", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
                 Text(
                     text = "Version $currentVersion • Clear, Private Internet Calling",
                     style = MaterialTheme.typography.bodyMedium,
@@ -92,6 +94,27 @@ fun AboutScreen(
                     AboutFeatureRow(Icons.Default.Lock, "Private, Encrypted Calls", "Protects your voice automatically and lets you inspect call security with one tap.")
                     AboutFeatureRow(Icons.Default.PhoneInTalk, "Built-in Phone App Integration", "Place and answer Voxa calls inside Google Phone, with automatic SIM emergency calling.")
                     AboutFeatureRow(Icons.Default.Security, "All-Day Battery & Safe Vault", "Zero idle wake locks, hardware-encrypted account storage, and password-locked backups.")
+                    AboutFeatureRow(Icons.Default.AccountBalance, "Live Balance & Push Wake", "Fetch your prepaid balance from your provider on demand, and wake instantly for incoming calls.")
+                    AboutFeatureRow(Icons.Default.Palette, "Material You Styling", "Google-style light and dark themes with dynamic color that follows your wallpaper.")
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("What's new in 4.0", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "• Fresh Material 3 look inspired by Google Phone\n" +
+                        "• Fixed: Google Phone calling status now updates the moment you enable it\n" +
+                        "• Reliability: microphone foreground-service type enforced on Android 14+\n" +
+                        "• Incoming-call Telecom fail-safe and one-way-audio watchdog\n" +
+                        "• Updated privacy policy and in-app documentation",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

@@ -131,7 +131,7 @@ object TelecomHelper {
                 .setSubscriptionAddress(accountAddressUri)
                 .addSupportedUriScheme(PhoneAccount.SCHEME_TEL)
                 .addSupportedUriScheme(PhoneAccount.SCHEME_SIP)
-                .setHighlightColor(Color.parseColor("#06B6D4"))
+                .setHighlightColor(Color.parseColor("#0B57D0"))
                 .setExtras(extras)
 
             try {

@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.voxa.sip.data.model.CallIntegrationMode
 import com.voxa.sip.data.model.RedirectionBehavior
 import com.voxa.sip.service.TelecomHelper
@@ -49,6 +50,13 @@ fun CallIntegrationSettingsScreen(
 
     var prefixInput by remember(redirectionPrefixes) { mutableStateOf(redirectionPrefixes) }
     var refreshTick by remember { mutableIntStateOf(0) }
+
+    // Re-query Telecom state when the user returns from system settings, so the
+    // "Not enabled yet" chip flips to "Enabled" the moment they come back.
+    LifecycleResumeEffect(Unit) {
+        refreshTick++
+        onPauseOrDispose { }
+    }
 
     val isSystemAccountEnabled = remember(refreshTick, integrationMode) {
         TelecomHelper.isSystemPhoneAccountEnabled(context)

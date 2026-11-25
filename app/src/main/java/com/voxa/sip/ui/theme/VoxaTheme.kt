@@ -26,13 +26,15 @@ enum class GlassMode { None, Obsidian, Quartz }
 val LocalGlassMode = staticCompositionLocalOf { GlassMode.None }
 val LocalGlassAlpha = staticCompositionLocalOf { 0.65f }
 
-// ── Voxa Palette ────────────────────────────────────────────────────────────
+// ── Voxa Palette (Material 3 Expressive — Google Dialer blue) ───────────────
 val VoxaEmerald       = Color(0xFF10B981) // Encrypted / Connected
-val VoxaTeal          = Color(0xFF06B6D4) // Primary action
+val VoxaBlue          = Color(0xFF0B57D0) // Primary action (Google blue)
+val VoxaBlueDark      = Color(0xFFA8C7FA) // Primary action (dark theme)
+val VoxaTeal          = VoxaBlue          // Legacy alias — do not use in new code
 val VoxaAmber         = Color(0xFFF59E0B) // Hold / Unencrypted warning
 val EndRed            = Color(0xFFEF4444) // Hangup / Error
 val ForestGreen       = VoxaEmerald       // Alias for existing components
-val SageBackground    = Color(0xFFF4F7FA)
+val SageBackground    = Color(0xFFF7F9FD)
 val MintSurface       = Color(0xFFFFFFFF)
 val DarkForest        = Color(0xFF064E3B)
 val GrayText          = Color(0xFF5A6B7B)
@@ -40,10 +42,10 @@ val OutlineGreen      = Color(0xFFCBD5E1)
 val OnSageText        = Color(0xFF0F172A)
 
 private val LightColors = lightColorScheme(
-    primary            = Color(0xFF0891B2),
+    primary            = VoxaBlue,
     onPrimary          = Color.White,
-    primaryContainer   = Color(0xFFCFFAFE),
-    onPrimaryContainer = Color(0xFF083344),
+    primaryContainer   = Color(0xFFD3E3FD),
+    onPrimaryContainer = Color(0xFF041E49),
     secondary          = VoxaEmerald,
     onSecondary        = Color.White,
     secondaryContainer = Color(0xFFD1FAE5),
@@ -66,10 +68,10 @@ private val LightColors = lightColorScheme(
 )
 
 val DarkColors = darkColorScheme(
-    primary            = VoxaTeal,
-    onPrimary          = Color(0xFF002028),
-    primaryContainer   = Color(0xFF0E3A47),
-    onPrimaryContainer = Color(0xFFA5F3FC),
+    primary            = VoxaBlueDark,
+    onPrimary          = Color(0xFF062E6F),
+    primaryContainer   = Color(0xFF0842A0),
+    onPrimaryContainer = Color(0xFFD3E3FD),
     secondary          = VoxaEmerald,
     onSecondary        = Color(0xFF00291B),
     secondaryContainer = Color(0xFF0A3A2B),
@@ -93,10 +95,10 @@ val DarkColors = darkColorScheme(
 
 // Quartz: Light Glass
 private val QuartzColors = lightColorScheme(
-    primary            = Color(0xFF0891B2),
+    primary            = VoxaBlue,
     onPrimary          = Color.White,
-    primaryContainer   = Color(0xFFCFFAFE),
-    onPrimaryContainer = Color(0xFF083344),
+    primaryContainer   = Color(0xFFD3E3FD),
+    onPrimaryContainer = Color(0xFF041E49),
     secondary          = VoxaEmerald,
     background         = Color.Transparent,
     onBackground       = Color.Black,
@@ -114,10 +116,10 @@ private val QuartzColors = lightColorScheme(
 
 // Obsidian: Dark Glass
 private val ObsidianColors = darkColorScheme(
-    primary            = VoxaTeal,
-    onPrimary          = Color(0xFF002028),
-    primaryContainer   = Color(0xFF0E3A47),
-    onPrimaryContainer = Color.White,
+    primary            = VoxaBlueDark,
+    onPrimary          = Color(0xFF062E6F),
+    primaryContainer   = Color(0xFF0842A0),
+    onPrimaryContainer = Color(0xFFD3E3FD),
     secondary          = VoxaEmerald,
     background         = Color.Transparent,
     onBackground       = Color.White,

@@ -4,7 +4,7 @@ This document is the single source of context for anyone (human or AI) making
 changes to this codebase. Read it before editing. Paths are relative to the
 repo root unless stated otherwise.
 
-Last updated: 2026-11-25 (v3.0.0). This replaces the old v1.x guide; the app
+Last updated: 2026-11-25 (v4.0.0). This replaces the old v1.x guide; the app
 was fully rebranded (IPDial → VOXA), de-bloated (ads/Firebase removed) and
 rebuilt around Google Phone integration. See `HANDOFF.md` for session history
 and `AGENTS.md` for build commands and hard invariants.
@@ -18,7 +18,7 @@ VOXA is a **SIP softphone** for Android, in Kotlin + Jetpack Compose
 calls over data/Wi-Fi using the bundled **PJSIP 2.5 / pjsua2** native stack.
 
 - Single module `app/`, namespace/applicationId `com.voxa.sip`.
-- `minSdk 26`, `targetSdk 35`, `compileSdk 36`. Version 3.0.0 (versionCode 300).
+- `minSdk 26`, `targetSdk 35`, `compileSdk 36`. Version 4.0.0 (versionCode 400).
 - **Offline-first**: no backend server. All data lives on-device (DataStore +
   Room); the app speaks SIP directly to the user's own SIP server.
 - **Google Phone integration is a headline feature**: calls (incoming and

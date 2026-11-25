@@ -1,47 +1,60 @@
 # VOXA Privacy Policy
 
-**Last updated: September 2026**
+**Last updated: November 2026 — applies to Voxa 4.0 and later**
+
+## Summary
+
+VOXA is a SIP (VoIP) calling app that works with your existing internet calling service. Voxa has **no accounts, no sign-in, no advertising, no analytics and no tracking**. Your SIP credentials and call history never leave your device except in the specific cases described below.
 
 ## Information Collection
 
-VOXA is a VoIP application. We collect minimal information required to provide app features and account synchronization, including a device identifier and, when you sign in, your Google/Firebase account identifier. When you register for Pro, we collect your email address to associate it with your Pro subscription. SIP account credentials are stored locally and securely on your device. SIP credentials are not uploaded to our servers or stored in Firestore.
+Voxa itself does not collect, transmit or sell any personal information. There is no Voxa server. All user data lives locally on your device:
+
+- **SIP account credentials** (server, username, password, transport settings) are stored on-device and encrypted with Android's hardware-backed Keystore (AES-256-GCM).
+- **Call log** is stored in a local, private app database on your device and is capped at 500 entries. It is never uploaded anywhere.
+- **Settings and preferences** are stored in private on-device storage.
 
 ## Permissions
 
-VOXA may request the following permissions:
+Voxa requests the following Android permissions, only for the feature they belong to:
 
-- **Microphone:** Required for voice calls.
-- **Contacts:** Used to display and search your phonebook inside the app.
-- **Phone state and call management:** Used to manage VoIP calls and call state.
-- **Notifications:** Used to show call and service notifications where enabled.
+- **Microphone:** to capture your voice during calls.
+- **Contacts:** to look up and display names for SIP numbers on the dialpad and in the call log.
+- **Phone / call management (MANAGE_OWN_CALLS, CALL_PHONE, READ_PHONE_STATE):** to register Voxa as a Calling Account so your phone's default Phone app (for example Google Phone) can ring and display Voxa calls.
+- **Nearby audio devices (Bluetooth):** to route call audio to your Bluetooth headset.
+- **Notifications:** to show incoming-call, ongoing-call and missed-call notifications.
+- **Boot completed:** to restore the background service after a restart so incoming calls ring.
 
-Permissions are used only for the related app functionality.
+You can revoke any permission in Android settings; the related feature will stop working but nothing else changes.
 
-## Data Stored and Synchronized
+## What Leaves Your Device (and where)
 
-SIP credentials and local call logs remain on your device. When account synchronization is used, VOXA may store your email, Pro points, Pro expiration date, device identifier, and related account metadata in Firebase/Firestore. Google sign-in is used to associate synchronized data with your account.
+Voxa sends data only to the services you configure or use explicitly:
+
+1. **Your SIP/VoIP provider:** registration and call traffic (SIP/RTP), including your SIP credentials, which are required for your provider to authenticate you. This is the core function of the app.
+2. **Balance check (optional, off until you use it):** when you ask Voxa to fetch your prepaid balance, your SIP username and password are sent over HTTPS **only** to your provider's known balance API endpoints, or to a custom `https://` address you configure yourself. Voxa refuses to send credentials anywhere else.
+3. **Push-to-wake (optional):** if you enable push, Voxa tells your SIP proxy to wake the app for incoming calls. Depending on your setup, a push token may be handled by the UnifiedPush distributor app you installed on your device. Voxa does not operate any push server.
+4. **Update check:** Voxa queries the public GitHub releases API (`api.github.com/repos/ayonroy09/VOXA-IPCALLING`) to tell you when a new version is available. GitHub sees your IP address as with any web request. No other data is sent.
+5. **Google Phone / Android Telecom integration:** when enabled, call details (such as the remote SIP address) are shared with Android's Telecom stack and your default Phone app so they can ring and display the call. That processing is covered by Google's privacy policy, not this one.
+
+## Call Log Sync
+
+If you enable "sync to system call log" in settings, Voxa writes call entries to your device's standard phone call log, which is managed by Android and your Phone app.
+
+## Emergency Calls
+
+Voxa is an internet calling app. It does not replace your mobile network, and it cannot reliably place emergency calls. Voxa's call redirection feature always passes emergency numbers to your phone's normal dialer untouched.
 
 ## Data Security
 
-VOXA stores SIP credentials locally using Android-protected storage. We take reasonable measures to protect locally stored data and synchronized account information. No method of electronic storage or transmission is completely secure.
-
-## Google Sign-In and Pro Management
-
-Google Sign-In is optional. It is used to authenticate your VOXA account and associate your Pro points and Pro expiration date with that account. Signing in allows Pro information to be synchronized through Firebase across supported app sessions. Google account authentication is handled by Firebase Authentication; VOXA does not receive or store your Google password.
-
-## Third-Party Services
-
-VOXA uses the following third-party services:
-
-- **Firebase Authentication and Firestore:** Used for optional sign-in and synchronization of Pro-related account data.
-- **Start.io:** Used to provide advertisements in the free version of the app. Start.io may collect device or usage information for advertising, measurement, and fraud prevention according to its own privacy policy.
-
-These third-party services process data under their respective privacy policies.
+SIP secrets are encrypted on-device using Android Keystore (AES-256-GCM). Encrypted backups you export from Voxa are protected with a passphrase (PBKDF2 + AES-256-GCM). Keep your passphrase safe: without it, a backup cannot be decrypted by anyone, including Voxa.
 
 ## Your Choices
 
-You can manage Android permissions through system settings. You can also sign out of VOXA or delete your associated account from the app where those options are available. Deleting an account may remove associated synchronized Pro data; data already processed by third-party services may be subject to their retention policies.
+- Delete an account in Voxa to remove its credentials and history from the device.
+- Clear the in-app call log at any time, or disable system call-log sync in settings.
+- Uninstalling Voxa removes all locally stored data.
 
 ## Changes to This Policy
 
-We may update this Privacy Policy when app features or data practices change. The revised date shown above indicates when this policy was last updated.
+This policy was rewritten for Voxa 4.0. If data practices change in a future version, the revised date above will reflect when the policy was last updated.

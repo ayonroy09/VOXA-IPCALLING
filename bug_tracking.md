@@ -1,4 +1,4 @@
-# Voxa Bug Tracker (v3.0.0)
+# Voxa Bug Tracker (v4.0.0)
 
 ## Resolved
 - [x] Push setup required manual pn-provider/pn-param/pn-prid entry → UnifiedPush now auto-binds at service start; raw fields tucked behind Settings "Advanced" expander

@@ -46,15 +46,19 @@ fun PrivacyPolicyScreen(
 
             PrivacySection(
                 title = "Local-First Architecture",
-                content = "Voxa runs entirely on your Android device with no analytics, no ad SDKs, and no mandatory cloud sign-in. Your SIP accounts, call history, and recordings stay on your device."
+                content = "Voxa has no accounts, no sign-in, no advertising, no analytics and no tracking. There is no Voxa server: your SIP accounts, call history and recordings stay on your device, encrypted with your phone's hardware."
             )
             PrivacySection(
                 title = "Hardware-Backed Credential Security",
-                content = "SIP and TURN passwords are encrypted at rest using AndroidKeyStore AES-256-GCM. Exported account backups are encrypted with your chosen passphrase using PBKDF2-HMAC-SHA256 + AES-256-GCM."
+                content = "SIP and TURN passwords are encrypted at rest using AndroidKeyStore AES-256-GCM. Exported account backups are encrypted with your chosen passphrase using PBKDF2-HMAC-SHA256 + AES-256-GCM — without the passphrase nobody, including Voxa, can read them."
             )
             PrivacySection(
                 title = "Strict Balance API Isolation",
                 content = "Voxa never transmits your SIP credentials to third-party servers. Live balance checks are strictly limited to verified provider hosts matching your configured SIP domain or an explicit HTTPS URL you enter."
+            )
+            PrivacySection(
+                title = "What Leaves Your Device",
+                content = "Only what calling itself needs: registration and call traffic go to your own SIP provider; the optional update check queries GitHub's public releases API; and with Google Phone integration, call details are shared with Android's Telecom stack and your default Phone app so they can ring the call. Nothing else is sent anywhere."
             )
             PrivacySection(
                 title = "Call Encryption & Emergency Safety",
@@ -62,12 +66,12 @@ fun PrivacyPolicyScreen(
             )
             PrivacySection(
                 title = "Permissions",
-                content = "Microphone enables voice calls, Contacts displays caller names/photos, Phone/Telecom enables Google Phone integration, Bluetooth Connect routes headset audio, and Notifications deliver call alerts."
+                content = "Microphone enables voice calls, Contacts displays caller names/photos, Phone/Telecom enables Google Phone integration, Bluetooth routes headset audio, and Notifications deliver call alerts. Revoke any of them in Android settings; only the related feature stops."
             )
 
             Spacer(Modifier.height(24.dp))
             Text(
-                text = "Voxa v2.0 • Local Privacy Standard",
+                text = "Voxa 4.0 • Local Privacy Standard • Updated November 2026",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.outline
             )

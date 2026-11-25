@@ -1,8 +1,8 @@
-# Voxa v3.0.0 — Agent Handoff Summary
+# Voxa v4.0.0 — Agent Handoff Summary
 
 **Last Verified Build:** `BUILD SUCCESSFUL` (`:app:testDebugUnitTest :app:assembleDebug`) — **12/12 unit tests passing**
-**Compiled APK:** `C:\Users\Roy\Desktop\Voxa-v3.0.0.apk` (copy of `app\build\outputs\apk\debug\app-debug.apk`)
-**Package / Version:** `com.voxa.sip` — `versionCode 300`, `versionName "3.0.0"`
+**Compiled APK:** `C:\Users\Roy\Desktop\Voxa-v4.0.0.apk` (copy of `app\build\outputs\apk\debug\app-debug.apk`)
+**Package / Version:** `com.voxa.sip` — `versionCode 400`, `versionName "4.0.0"`
 
 ---
 

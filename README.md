@@ -1,4 +1,4 @@
-# Voxa — Encrypted Native SIP Softphone for Android (v3.0.0)
+# Voxa — Encrypted Native SIP Softphone for Android (v4.0.0)
 
 Voxa is a privacy-first, battery-optimized SIP/VoIP softphone for Android built with Kotlin, Jetpack Compose (Material 3 Expressive), Android Telecom, and PJSIP.
 
