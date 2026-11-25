@@ -24,7 +24,7 @@ internal object MicHealthPolicy {
     const val ACTION_IN_APP_CAPTURE = 3
     const val ACTION_GIVE_UP = 4
 
-    const val MIN_CONFIRMED_MS = 3_000L
+    const val MIN_CONFIRMED_MS = 1_200L
     const val SILENT_SAMPLES_BEFORE_REPAIR = 4
     const val MAX_REPAIRS_PER_CALL = 3
 

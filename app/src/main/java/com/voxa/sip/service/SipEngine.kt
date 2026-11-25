@@ -408,6 +408,7 @@ object SipEngine {
     fun init(context: Context) {
         initCallCount++
         appContext = context.applicationContext
+        loadMicBrokenFlag()
         val callId = initCallCount
         @Suppress("DEPRECATION")
         val threadInfo = "${Thread.currentThread().name}[${Thread.currentThread().id}]"
@@ -1545,6 +1546,30 @@ object SipEngine {
     private var inAppBridge: InAppCaptureBridge? = null
     private var inAppPlaylistPlayer: AudioMediaPlayer? = null
 
+    private const val MIC_PREFS = "voxa_mic_health"
+    private const val MIC_KEY_BROKEN = "device_capture_broken"
+
+    /**
+     * True once a call proved the device capture path stays dead even after repairs.
+     * Persisted so every later call starts the in-app capture immediately and the far
+     * end hears the user from the first moment, not after a fallback delay.
+     */
+    var deviceCaptureKnownBroken: Boolean = false
+        private set
+
+    private fun loadMicBrokenFlag() {
+        deviceCaptureKnownBroken = try {
+            appContext?.getSharedPreferences(MIC_PREFS, 0)?.getBoolean(MIC_KEY_BROKEN, false) ?: false
+        } catch (_: Throwable) { false }
+    }
+
+    private fun markDeviceCaptureBroken() {
+        deviceCaptureKnownBroken = true
+        try {
+            appContext?.getSharedPreferences(MIC_PREFS, 0)?.edit()?.putBoolean(MIC_KEY_BROKEN, true)?.apply()
+        } catch (_: Throwable) {}
+    }
+
     /**
      * Starts the in-app capture fallback: Voxa's own AudioRecord feeds the call through
      * a playlist player, bypassing PJSIP's sound device capture entirely. Called on the
@@ -1608,6 +1633,7 @@ object SipEngine {
                     player.startTransmit(aud)
                 }
                 log("IN-APP CAPTURE: playlist bridged into callId=$callId (${paths.size} chunks)", false)
+                markDeviceCaptureBroken()
             } catch (e: Throwable) {
                 log("IN-APP CAPTURE: bridging failed: ${e.message}", true)
             }

@@ -554,6 +554,13 @@ class SipCallDelegate(
 
                 if (newState == CallState.CONFIRMED) {
                     log("ONCALLSTATE: Call confirmed, ensuring audio path is active", false)
+                    if (SipEngine.deviceCaptureKnownBroken) {
+                        // A previous call proved the device capture path stays dead on
+                        // this phone: feed the call from Voxa's own recorder from the
+                        // first moment so the far end hears the user immediately.
+                        log("MIC: device capture known broken — starting in-app capture at connect", true)
+                        startInAppCapture(currentCallId)
+                    }
                     // A recording armed during dialing starts now that the call is
                     // received: promote pending state to active recording if recorder exists.
                     _callSession.value?.let { cur ->
