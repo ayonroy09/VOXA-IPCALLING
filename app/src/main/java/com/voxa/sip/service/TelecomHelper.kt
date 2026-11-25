@@ -58,10 +58,22 @@ object TelecomHelper {
     }
 
     fun isSystemPhoneAccountEnabled(context: Context): Boolean {
+        val handle = getSystemPhoneAccountHandle(context)
+        // Primary signal: the account's own enabled flag.
+        try {
+            val tm = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
+            if (tm.getPhoneAccount(handle)?.isEnabled == true) return true
+        } catch (_: Throwable) {}
+        // Fallback: some OEM Telecom builds (Samsung, Xiaomi/HyperOS) report
+        // isEnabled=false even after the user enabled the Calling Account, which made
+        // this check show "Not enabled yet" while Google Phone ringing worked fine.
+        // getCallCapablePhoneAccounts() lists only accounts the user explicitly
+        // enabled, so membership there is an equally valid enabled signal.
         return try {
             val tm = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
-            val account = tm.getPhoneAccount(getSystemPhoneAccountHandle(context))
-            account?.isEnabled == true
+            tm.getCallCapablePhoneAccounts()?.any {
+                it.componentName == handle.componentName && it.id == handle.id
+            } == true
         } catch (_: Throwable) {
             false
         }
