@@ -222,9 +222,9 @@ class AccountRepository(private val context: Context) {
 
     val callIntegrationMode: Flow<CallIntegrationMode> = context.dataStore.data.map { prefs ->
         try {
-            CallIntegrationMode.valueOf(prefs[callIntegrationModeKey] ?: CallIntegrationMode.SYSTEM_DIALER.name)
+            CallIntegrationMode.valueOf(prefs[callIntegrationModeKey] ?: CallIntegrationMode.DISABLED.name)
         } catch (_: Exception) {
-            CallIntegrationMode.SYSTEM_DIALER
+            CallIntegrationMode.DISABLED
         }
     }.distinctUntilChanged()
 

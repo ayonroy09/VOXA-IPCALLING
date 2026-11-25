@@ -1,29 +1,112 @@
-# Voxa — Encrypted Native SIP Softphone for Android (v4.0.0)
+# Voxa — Encrypted Native SIP Softphone for Android (v4.1.0)
 
-Voxa is a privacy-first, battery-optimized SIP/VoIP softphone for Android built with Kotlin, Jetpack Compose (Material 3 Expressive), Android Telecom, and PJSIP.
+Voxa is a privacy-first, battery-optimized SIP/VoIP softphone for Android built with **Kotlin**, **Jetpack Compose (Material 3 Expressive)**, **Android Telecom**, and **PJSIP 2.5**. It supports multiple SIP providers, TLS-secured registration, SDES-SRTP encrypted calls, Google Push (FCM)-style keep-alive via `SipPushManager`, and a fully native Material 3 Expressive interface — no webviews, no ads, no telemetry.
 
-## Key Features
-- **Native Google Phone Integration:** Register Voxa as a system Calling Account (`CAPABILITY_CALL_PROVIDER`) or use Call Redirection (`VoxaCallRedirectionService`) with automatic emergency-number SIM bypass.
-- **TLS 1.2 + SDES-SRTP Encryption:** System CA verification (`TlsCaHelper`), optional or fail-closed mandatory SRTP, and a clickable live security inspector on call screens.
-- **Hardware-Backed Local Security:** SIP/TURN/push credentials encrypted at rest via AndroidKeyStore AES-256-GCM, plus passphrase-protected `.voxabackup` (PBKDF2-HMAC-SHA256 + AES-256-GCM) export/import.
-- **Ultra-Low Battery Usage:** Zero idle CPU wake locks, `sndAutoCloseTime = 1` audio hardware release, Doze-aware `AlarmManager` heartbeats, exponential reconnect backoff, and optional RFC 8599 / UnifiedPush incoming call wake-ups.
-- **Live Balance & Quick Presets:** Built-in AmarIP, WebVoice, and Custom Encrypted presets with strict domain-matched balance lookup (zero credential leakage).
-- **Modern UI & Call Tools:** Material 3 Expressive themes (Dark, Light, Dynamic, Obsidian Glass, Quartz Glass), Grid/Rounded/Ring dialpads, one-tap/auto call recording, and built-in Connection Tester.
+---
 
-## Building Locally
-Requires **JDK 17** and **Android SDK 36**.
+## ✨ Features
+
+### Calls & Audio
+- **Native PJSIP 2.5 engine** (`libpjsua2.so`, arm64) with a dedicated `PjsipThread`; every native call is serialized under `SipEngine.pjsipLock` to prevent native races.
+- **Codecs:** PCMU, PCMA, Opus, G.722, G.729, GSM and more (selectable in `AudioCodecScreen`, per-account priority).
+- **Audio routing:** earpiece / speakerphone / Bluetooth (`SipAudioRouter`), proximity handling, and audio-focus management that never fights the system dialer when both are active.
+- **Call recording** (`RecordingManager` + `RecordingsScreen`): one-tap recording during a call, stored locally, playable from the Recordings screen.
+- **Call log** with a hard 500-entry cap (`CallLogRepository`) so the database never grows unbounded.
+- **Contacts** integration with photos, favorites, and search on the home screen.
+- **Balance display:** automatic balance fetch for AmarIP / WebVoice style providers (see Security below for how credentials are handled).
+
+### Security & Encryption
+- **TLS 1.2 SIP transport** with the system CA bundle (`TlsCaHelper.ensureSystemCaBundle`).
+- **SDES-SRTP media encryption**, optional per account or **fail-closed mandatory** — if a mandatory-SRTP call cannot negotiate encryption, the call is dropped instead of silently transmitting in the clear (`CallEncryptionHelper.isMandatoryEncryptionViolated`).
+- **Live security inspector:** during a call, the encryption state is parsed from the native call dump and shown in the UI.
+- **Credential vault:** SIP/TURN/push secrets are encrypted at rest with **AndroidKeyStore AES-256-GCM** (`CryptoHelper.encryptForStorage`).
+- **Encrypted backups:** portable account backups use PBKDF2-HMAC-SHA256 key derivation + AES-256-GCM (`CryptoHelper.encryptBackupPayload`).
+- **Zero-leak balance API:** `BalanceRepository` only ever posts credentials to strictly matched AmarIP/WebVoice hosts or a user-configured `https://` URL — never anywhere else.
+
+### Battery Life
+Voxa is engineered for near-zero idle drain:
+- **Audio HAL auto-close** (`sndAutoCloseTime = 1`) and no idle audio-device open — the DSP is allowed to sleep between calls.
+- **Zero idle wake locks** — `SipWakeLockManager` holds only short (<10 s) burst locks, always released in `finally`.
+- **No polling loops** — registration retries use exponential backoff; server heartbeats use Doze-aware `AlarmManager.setAndAllowWhileIdle`; push wakeups are event-driven.
+- **`BootReceiver`** restores service after reboot without keeping the device awake.
+
+### Material 3 Expressive UI
+- Adaptive themes (including a full `ThemeSettingsScreen`), dialpad styles, floating pill navigation bar, animated status indicators.
+- Full-screen contact photos for incoming calls, favorites, recents and unified search on the home screen.
+- Connection diagnostics in `ServerInspectorScreen` and an activity log in `ActivityLogScreen`.
+
+---
+
+## 🔬 Google Dialer integration — **Experimental** (off by default)
+
+Voxa can integrate with your phone's **built-in dialer (Google Phone)** so internet calls appear in the native call UI, the native call log, and the native calling-accounts switcher. As of **v4.1.0 this integration is OFF by default and marked experimental**.
+
+**Why experimental?** On some devices — notably certain Pixel 6 + recent Android combinations — handing call audio to the Google Phone dialer causes **one-way audio (the other party cannot hear you)**, silent microphones, or dialer glitches. This happens at the phone/HAL level and cannot be fully worked around from an app. To make sure nobody else has to debug this, the integration is now opt-in:
+
+| Mode | What it does | Status |
+|---|---|---|
+| **Direct Mode (Recommended)** — default | Voxa stays completely separate from the built-in dialer; all calls use Voxa's own full-screen call UI | ✅ Most reliable |
+| **Voxa Call Screen** | Same as Direct Mode, with self-managed Telecom connection metadata | ✅ Reliable |
+| **Google Dialer (Experimental)** | Calls are answered and placed inside Google Phone | ⚠️ Experimental |
+| **Smart Call Switcher (Experimental)** | Asks Voxa vs. SIM when dialing from the Phone app (`VoxaCallRedirectionService`) | ⚠️ Experimental |
+
+**Safety rules enforced even in experimental mode:** no duplicate ringtones/notifications when Google Phone owns the call, outgoing calls never enter `setRinging()`, emergency numbers are always routed unmodified, and Voxa never overrides Google Phone's chosen audio route.
+
+**Enable it at your own risk:** Settings → *Google Phone Integration (Experimental)* → pick *Google Dialer* or *Smart Call Switcher*. If calls ever connect with no sound, switch back to **Direct Mode**.
+
+---
+
+## 🎙️ Known device issue: silent microphone on some Pixels (diagnosed)
+
+On some Pixel 6 (Android 12+) devices the microphone returns **pure digital silence** to *every* capture path — PJSIP's native device and any independent app recorder — during some calls, even though the exact same phone works fine on other calls. This is a device/HAL-level capture mute, not an app bug, and root access cannot change it.
+
+Voxa v4.0.4–v4.0.7 layered every possible app-side mitigation, all automatic and always on:
+
+1. **In-app capture bridge** (`InAppCaptureBridge`, v4.0.4): if the far end stops receiving audio, Voxa records through its own `AudioRecord` and feeds the samples directly into the call, bypassing the broken system routing.
+2. **Instant capture at connect** (v4.0.5): once a phone is known to have the problem, in-app capture starts the moment a call connects — the far end hears you from the first second, with no waiting period.
+3. **Faint-signal escalation** (v4.0.6): a noise-floor-only capture (levels 0–5 with nothing transmitted) is treated as a broken mic, not a working one, so the fallback engages immediately.
+4. **Recorder restart on digital silence** (v4.0.7): if the recorder reads pure zeros, the capture source is torn down and restarted through the capture-source ladder (`CaptureSourcePolicy` / `MicHealthPolicy`), which rotates through all available mic sources.
+
+**Quick self-check if the other party can't hear you:**
+- Make sure **Settings → Security & privacy → Microphone access** is on, and the **Mic access** quick-settings tile is enabled (Android 12+ system-wide mic kill switch gives every app digital silence).
+- During a failing call, open the stock **Recorder** app and record 10 seconds. If that file is silent too, the mute is at the phone/HAL level — no app or root fix can change it.
+- Keep Voxa in **Direct Mode**; the in-app capture mitigations work best there.
+
+---
+
+## 🛠️ Building from source
+
+Requirements: JDK 17, Android SDK 36, `minSdk 26` / `targetSdk 35` / `compileSdk 36`.
 
 ```bash
-# Linux / macOS
-./gradlew :app:testDebugUnitTest :app:assembleDebug
+# Unit tests + debug APK
+./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon
+
+# Signed release APK (requires keystore.properties + keystore)
+./gradlew :app:assembleRelease --no-daemon
+# → app/build/outputs/apk/release/app-release.apk
 ```
 
-```powershell
-# Windows PowerShell
-.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug
-```
+The Gradle heap is intentionally set to 3 GB (`org.gradle.jvmargs=-Xmx3072m` in `gradle.properties`) — do not lower it, `mergeExtDexDebug` thrashes at 512 MB.
 
-For coding agents (Claude Opus / Claude Code / Codex), see [`AGENTS.md`](./AGENTS.md) and [`HANDOFF.md`](./HANDOFF.md).
+Releases are produced by `.github/workflows/release.yml` (manual `workflow_dispatch`), which builds, tests, signs and publishes the APK to GitHub Releases.
 
-## License
-Distributed under the MIT License.
+---
+
+## 📜 Version history
+
+| Version | Highlights |
+|---|---|
+| **4.1.0** | Google Dialer integration becomes **opt-in and experimental** (Direct Mode is the new default); UI warnings and plain-English descriptions for every integration mode |
+| 4.0.7 | Capture-source ladder: restart the in-app recorder on digital silence |
+| 4.0.6 | Faint noise-floor capture now treated as broken mic — escalate to in-app capture |
+| 4.0.5 | Instant in-app capture at call connect for phones with known-dead device capture |
+| 4.0.4 | In-app capture fallback: Voxa's own AudioRecord feeds the call directly |
+| 4.0.1 | One-way mic fix on Google Phone calls (plain `VOICE_RECOGNITION` mic path); telecom enable-check fallback |
+| 4.0.0 | Google Dialer Material 3 redesign, Telecom status fix, updated privacy policy |
+
+---
+
+## 📄 License
+
+See `privacy_policy.md` for the privacy policy. Voxa never collects analytics, never sends your credentials anywhere except your own SIP provider and the strictly matched balance-API hosts, and stores all secrets encrypted on-device.

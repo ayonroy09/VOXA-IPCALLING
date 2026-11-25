@@ -676,7 +676,7 @@ fun SettingsScreen(
                 val integrationMode by vm.callIntegrationMode.collectAsState()
                 SettingsRow(
                     icon = Icons.Default.PhoneInTalk,
-                    title = "Google Phone Integration",
+                    title = "Google Phone Integration (Experimental)",
                     subtitle = integrationMode.title,
                     onClick = { onNavigateToCallIntegration() }
                 )

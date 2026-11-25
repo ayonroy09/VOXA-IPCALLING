@@ -102,7 +102,7 @@ fun CallIntegrationSettingsScreen(
 
     Scaffold(
         topBar = {
-            VoxaTopBar(accounts = accounts, vm = vm, title = "Google Phone Integration", onBack = onBack)
+            VoxaTopBar(accounts = accounts, vm = vm, title = "Google Phone Integration (Experimental)", onBack = onBack)
         }
     ) { padding ->
         LazyColumn(
@@ -113,6 +113,30 @@ fun CallIntegrationSettingsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = VoxaAmber.copy(alpha = 0.14f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            "Experimental feature",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = VoxaAmber
+                        )
+                        Text(
+                            "Handing your calls to your phone's built-in dialer (Google Phone) is an experimental integration. On some phones it causes one-way audio, a silent microphone or dialer glitches. If a call ever connects with no sound, switch back to \"Direct Mode\" — Voxa's own call screen is the recommended way to use Voxa.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
             item {
                 val setupComplete = isSystemAccountEnabled && missingPermissions.isEmpty()
                 val badgeColor = if (setupComplete) VoxaEmerald else VoxaAmber

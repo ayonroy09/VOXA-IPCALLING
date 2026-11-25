@@ -17,20 +17,20 @@ enum class EncryptionLevel(val badgeLabel: String) {
 
 enum class CallIntegrationMode(val title: String, val subtitle: String) {
     SYSTEM_DIALER(
-        "Built-in Phone App",
-        "Use Voxa directly inside your phone's default dialer (Google Phone)"
+        "Google Dialer (Experimental)",
+        "Answer and place calls inside your phone's default dialer (Google Phone). Experimental — on some phones this integration causes one-way audio or a silent microphone"
     ),
     CALL_REDIRECTION(
-        "Smart Call Switcher",
-        "Ask whether to use Voxa or your SIM card when dialing from your Phone app"
+        "Smart Call Switcher (Experimental)",
+        "Ask whether to use Voxa or your SIM card when dialing from your Phone app. Experimental — same dialer-handoff risks as the option above"
     ),
     SELF_MANAGED(
         "Voxa Call Screen",
         "Use Voxa's own full-screen call interface for all internet calls"
     ),
     DISABLED(
-        "Direct Mode",
-        "Keep Voxa completely separate from your phone's built-in dialer"
+        "Direct Mode (Recommended)",
+        "Keep Voxa completely separate from your phone's built-in dialer — the most reliable way to use Voxa"
     )
 }
 

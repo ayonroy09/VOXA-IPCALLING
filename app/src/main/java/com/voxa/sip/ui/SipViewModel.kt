@@ -117,7 +117,7 @@ class SipViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, "")
 
     val callIntegrationMode: StateFlow<CallIntegrationMode> = repo.callIntegrationMode
-        .stateIn(viewModelScope, SharingStarted.Eagerly, CallIntegrationMode.SYSTEM_DIALER)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, CallIntegrationMode.DISABLED)
 
     val redirectionBehavior: StateFlow<RedirectionBehavior> = repo.redirectionBehavior
         .stateIn(viewModelScope, SharingStarted.Eagerly, RedirectionBehavior.ASK_EVERY_TIME)

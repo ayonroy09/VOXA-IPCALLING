@@ -30,7 +30,7 @@ object TelecomHelper {
     private const val ACCOUNT_ID_SELF_MANAGED = "VOXA_SELF_MANAGED_SIP_ACCOUNT"
 
     @Volatile
-    var currentMode: CallIntegrationMode = CallIntegrationMode.SYSTEM_DIALER
+    var currentMode: CallIntegrationMode = CallIntegrationMode.DISABLED
         private set
 
     @Volatile
