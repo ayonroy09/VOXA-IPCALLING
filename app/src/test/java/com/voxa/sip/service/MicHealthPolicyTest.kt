@@ -62,10 +62,14 @@ class MicHealthPolicyTest {
     }
 
     @Test
-    fun `repair ladder escalates to another device then gives up`() {
+    fun `repair ladder escalates to another device then in-app capture then gives up`() {
         assertEquals(
             MicHealthPolicy.ACTION_ALT_DEVICE,
             decide(repairsDone = 1).action
+        )
+        assertEquals(
+            MicHealthPolicy.ACTION_IN_APP_CAPTURE,
+            decide(repairsDone = 2).action
         )
         assertEquals(
             MicHealthPolicy.ACTION_GIVE_UP,

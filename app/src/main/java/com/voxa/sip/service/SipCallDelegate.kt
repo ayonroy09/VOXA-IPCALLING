@@ -111,6 +111,14 @@ class SipCallDelegate(
         }, 150L)
     }
 
+    /** Starts Voxa's own AudioRecord feeding the call, bypassing the device capture path. */
+    private fun startInAppCapture(callId: Int) {
+        mainHandler.post {
+            SipEngine.startInAppCaptureFallbackStatic(callId) { outcome ->
+                log("IN-APP CAPTURE: $outcome", false)
+            }
+        }
+    }
     /**
      * Rebuilds the capture path once if four seconds after CONFIRMED the microphone has
      * never reported any signal. Purely level-driven detection cannot fire when the OS
@@ -179,6 +187,14 @@ class SipCallDelegate(
                     )
                     reclaimAndReopen(callId, alternateDevice = alternate, tag = "MIC REPAIR #$micRepairsDone")
                 }
+                MicHealthPolicy.ACTION_IN_APP_CAPTURE -> {
+                    micRepairsDone++
+                    micSilentSamples = 0
+                    log(
+                        "MIC REPAIR #$micRepairsDone: ${decision.reason} — starting in-app capture",
+                        true
+                    )
+                    startInAppCapture(callId)                }
                 MicHealthPolicy.ACTION_GIVE_UP -> {
                     if (!micGiveUpLogged) {
                         micGiveUpLogged = true
@@ -343,6 +359,7 @@ class SipCallDelegate(
                 val statusReason = ci.lastReason
                 log("ONCALLSTATE DISCONNECT BLOCK: callId=$currentCallId state=$newState code=$statusCode reason=$statusReason", false)
                 stopAudioWatchdog()
+                SipEngine.stopInAppCaptureFallbackStatic()
                 // Clear any DTMF digits still buffered for this call so they are not
                 // replayed into the next call.
                 SipAudioController.clearPendingDtmf()

@@ -20,11 +20,13 @@ internal object MicHealthPolicy {
     const val ACTION_RECLAIM = 1
     /** The auto-selected capture device is dead on this build: try another input. */
     const val ACTION_ALT_DEVICE = 2
-    const val ACTION_GIVE_UP = 3
+    /** Bypass PJSIP's capture device: feed the call from Voxa's own AudioRecord. */
+    const val ACTION_IN_APP_CAPTURE = 3
+    const val ACTION_GIVE_UP = 4
 
     const val MIN_CONFIRMED_MS = 3_000L
     const val SILENT_SAMPLES_BEFORE_REPAIR = 4
-    const val MAX_REPAIRS_PER_CALL = 2
+    const val MAX_REPAIRS_PER_CALL = 3
 
     data class Decision(val action: Int, val reason: String)
 
@@ -48,8 +50,10 @@ internal object MicHealthPolicy {
         return when {
             repairsDone == 0 ->
                 Decision(ACTION_RECLAIM, "silent mic: OEM audio mode took the capture path")
-            repairsDone < MAX_REPAIRS_PER_CALL ->
+            repairsDone == 1 ->
                 Decision(ACTION_ALT_DEVICE, "still silent after reclaim: trying another input device")
+            repairsDone < MAX_REPAIRS_PER_CALL ->
+                Decision(ACTION_IN_APP_CAPTURE, "still silent: bypassing device capture with Voxa's own recorder")
             else ->
                 Decision(ACTION_GIVE_UP, "mic silent after all repairs")
         }

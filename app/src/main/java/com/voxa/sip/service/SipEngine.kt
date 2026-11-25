@@ -1542,6 +1542,93 @@ object SipEngine {
         return null
     }
 
+    private var inAppBridge: InAppCaptureBridge? = null
+    private var inAppPlaylistPlayer: AudioMediaPlayer? = null
+
+    /**
+     * Starts the in-app capture fallback: Voxa's own AudioRecord feeds the call through
+     * a playlist player, bypassing PJSIP's sound device capture entirely. Called on the
+     * third rung of the mic repair ladder when the device capture path stays dead.
+     */
+    fun startInAppCaptureFallback(callId: Int) {
+        runOnPjsipThread {
+            registerCurrentThreadEx()
+            if (inAppBridge?.isActive() == true) {
+                bridgeInAppCaptureLocked(callId)
+                return@runOnPjsipThread
+            }
+            val bridge = InAppCaptureBridge(
+                java.io.File((appContext ?: return@runOnPjsipThread).cacheDir, "inapp_capture")
+            ) { msg, err ->
+                log(msg, err)
+            }
+            if (!bridge.start()) {
+                log("IN-APP CAPTURE: recorder failed to start for callId=$callId", true)
+                return@runOnPjsipThread
+            }
+            inAppBridge = bridge
+            // Poll until ~6 s of audio is buffered, then bridge it into the call.
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                runOnPjsipThread {
+                    registerCurrentThreadEx()
+                    bridgeInAppCaptureLocked(callId)
+                }
+            }, 6_500)
+        }
+    }
+
+    /** Wires the captured WAV chunks into the call on the PJSIP thread. */
+    private fun bridgeInAppCaptureLocked(callId: Int) {
+        synchronized(pjsipLock) {
+            try {
+                val bridge = inAppBridge ?: return
+                val paths = bridge.capturedChunkPaths
+                if (paths.isEmpty()) {
+                    log("IN-APP CAPTURE: no chunks ready for callId=$callId", true)
+                    return
+                }
+                val call = callMap[callId] ?: return
+                val adm = endpoint?.audDevManager() ?: return
+                // Route the device capture OUT of the path: with the null device the
+                // playlist is the only capture source feeding the call.
+                (inAppPlaylistPlayer as? AudioMediaPlayer)?.let { old ->
+                    try { old.delete() } catch (_: Throwable) {}
+                }
+                val player = AudioMediaPlayer()
+                val sv = StringVector()
+                paths.forEach { sv.add(it) }
+                player.createPlaylist(sv, "voxa_inapp_cap", 0L)
+                inAppPlaylistPlayer = player
+                val ci = call.info
+                for (i in 0 until ci.media.size) {
+                    val mi = ci.media.get(i)
+                    if (mi.type != pjmedia_type.PJMEDIA_TYPE_AUDIO) continue
+                    if (mi.status != pjsua_call_media_status.PJSUA_CALL_MEDIA_ACTIVE) continue
+                    val aud = AudioMedia.typecastFromMedia(call.getMedia(mi.index))
+                    player.startTransmit(aud)
+                }
+                log("IN-APP CAPTURE: playlist bridged into callId=$callId (${paths.size} chunks)", false)
+            } catch (e: Throwable) {
+                log("IN-APP CAPTURE: bridging failed: ${e.message}", true)
+            }
+        }
+    }
+
+    /** Stops and cleans up the in-app capture fallback, if it was running. */
+    fun stopInAppCaptureFallback() {
+        runOnPjsipThread {
+            registerCurrentThreadEx()
+            synchronized(pjsipLock) {
+                try {
+                    (inAppPlaylistPlayer as? AudioMediaPlayer)?.delete()
+                } catch (_: Throwable) {}
+                inAppPlaylistPlayer = null
+                inAppBridge?.stop()
+                inAppBridge = null
+            }
+        }
+    }
+
     /**
      * Bridges capture → call and call → playback and re-applies the current gains and
      * recorder taps. Callers must hold [pjsipLock] and run on the PJSIP thread.
@@ -1911,5 +1998,16 @@ object SipEngine {
                 }
             }
         } ?: ("NO_ENGINE" to false)
+    }
+
+    /** Hook so SipCallDelegate (no engine reference) can start the fallback. */
+    fun startInAppCaptureFallbackStatic(callId: Int, onDone: (String) -> Unit = {}) {
+        startInAppCaptureFallback(callId)
+        onDone("requested for callId=$callId")
+    }
+
+    /** Stop the in-app capture fallback when a call ends. */
+    fun stopInAppCaptureFallbackStatic() {
+        stopInAppCaptureFallback()
     }
 }
