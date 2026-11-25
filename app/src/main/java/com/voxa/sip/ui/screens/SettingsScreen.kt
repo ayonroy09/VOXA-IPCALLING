@@ -1,0 +1,1130 @@
+package com.voxa.sip.ui.screens
+
+import android.app.Activity
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import com.voxa.sip.R
+import com.voxa.sip.data.model.*
+import com.voxa.sip.ui.components.VoxaTopBar
+import com.voxa.sip.ui.SipViewModel
+import com.voxa.sip.ui.theme.LocalGlassMode
+import com.voxa.sip.ui.theme.glass
+import com.voxa.sip.util.UpdateChecker
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+val fontSizeOptions = listOf(
+    "Small" to 0.85f,
+    "Normal" to 1.0f,
+    "Large" to 1.15f,
+    "Extra Large" to 1.3f
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(
+    vm: SipViewModel,
+    onBack: () -> Unit = {},
+    onOpenDrawer: (() -> Unit)? = null,
+    onNavigateToLogs: () -> Unit,
+    onNavigateToCodecs: () -> Unit,
+    onNavigateToTheme: () -> Unit = {},
+    onNavigateToIncomingCallStyle: () -> Unit = {},
+    onNavigateToDialpadStyle: () -> Unit = {},
+    onNavigateToCallIntegration: () -> Unit = {},
+    onNavigateToFeatures: () -> Unit = {},
+    onNavigateToPrivacy: () -> Unit = {},
+    onNavigateToAbout: () -> Unit = {},
+    onNavigateToServerInspector: () -> Unit = {},
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val accounts by vm.accounts.collectAsState()
+    val globalRingtone by vm.globalRingtone.collectAsState()
+    val activeAccount by vm.activeAccount.collectAsState()
+    val fontSizeMultiplier by vm.fontSizeMultiplier.collectAsState()
+    val appIconAlias by vm.appIconAlias.collectAsState()
+    val keypadDesign by vm.keypadDesign.collectAsState()
+
+    var showRestartDialog by remember { mutableStateOf(false) }
+    var showResetDialog by remember { mutableStateOf(false) }
+    var showCallAudioInfo by remember { mutableStateOf(false) }
+    var showNatDialog by remember { mutableStateOf(false) }
+    var showBatteryProfileDialog by remember { mutableStateOf(false) }
+    var showPushDialog by remember { mutableStateOf(false) }
+
+    // Global NAT traversal (TURN relay) — universal, applies to ALL accounts.
+    val turnServer by vm.turnServer.collectAsState()
+    val turnUsername by vm.turnUsername.collectAsState()
+    val turnPassword by vm.turnPassword.collectAsState()
+    val turnTransport by vm.turnTransport.collectAsState()
+
+    val batteryProfile by vm.batteryProfile.collectAsState()
+    val pushEnabled by vm.pushEnabled.collectAsState()
+    val pushProvider by vm.pushProvider.collectAsState()
+    val pushParam by vm.pushParam.collectAsState()
+    val pushToken by vm.pushToken.collectAsState()
+
+    if (showCallAudioInfo) {
+        CallAudioQualityDialog(
+            ecEnabled = vm.globalEcEnabled.collectAsState().value,
+            nsEnabled = vm.globalNsEnabled.collectAsState().value,
+            agcEnabled = vm.globalAgcEnabled.collectAsState().value,
+            onEcChange = { vm.setGlobalEcEnabled(context, it) },
+            onNsChange = { vm.setGlobalNsEnabled(context, it) },
+            onAgcChange = { vm.setGlobalAgcEnabled(context, it) },
+            onDismiss = { showCallAudioInfo = false }
+        )
+    }
+    if (showRestartDialog) {
+        AlertDialog(
+            onDismissRequest = { showRestartDialog = false },
+            title = { Text("Restart Required") },
+            text = { Text("The app icon has been updated. Please restart the app or check your home screen after a few seconds to see the change.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showRestartDialog = false
+                    val pm = context.packageManager
+                    val intent = pm.getLaunchIntentForPackage(context.packageName)
+                    if (intent != null) {
+                        val pendingIntent = PendingIntent.getActivity(
+                            context, 0, intent,
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                        )
+                        val am = context.getSystemService(Activity.ALARM_SERVICE) as AlarmManager
+                        am.set(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 500, pendingIntent)
+                    }
+                    (context as? Activity)?.finishAffinity()
+                }) { Text("OK") }
+            }
+        )
+    }
+    if (showResetDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetDialog = false },
+            title = { Text("Reset Settings") },
+            text = { Text("Reset theme, font size, ringtone, and display preferences to defaults? Accounts and call history are preserved.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        vm.repo.resetSettings()
+                        android.widget.Toast.makeText(context, "Settings reset to defaults", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    showResetDialog = false
+                }) { Text("Reset") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+    if (showNatDialog) {
+        NatTraversalDialog(
+            turnServer = turnServer,
+            turnUsername = turnUsername,
+            turnPassword = turnPassword,
+            turnTransport = turnTransport,
+            onServerChange = { vm.setTurnServer(it) },
+            onUsernameChange = { vm.setTurnUsername(it) },
+            onPasswordChange = { vm.setTurnPassword(it) },
+            onTransportChange = { vm.setTurnTransport(it) },
+            onDismiss = { showNatDialog = false }
+        )
+    }
+    if (showBatteryProfileDialog) {
+        AlertDialog(
+            onDismissRequest = { showBatteryProfileDialog = false },
+            icon = { Icon(Icons.Default.BatterySaver, contentDescription = null, tint = com.voxa.sip.ui.theme.VoxaEmerald) },
+            title = { Text("Battery & Keep-Alive Profile", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = com.voxa.sip.ui.theme.VoxaEmerald.copy(alpha = 0.12f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "No incoming call will ever be declined. Keeping Voxa active only controls how often it refreshes your connection while idle — calls always ring through.",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                    BatteryProfile.entries.forEach { profile ->
+                        val isSelected = batteryProfile == profile
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable {
+                                    vm.setBatteryProfile(profile)
+                                    showBatteryProfileDialog = false
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                RadioButton(selected = isSelected, onClick = null)
+                                Spacer(Modifier.width(8.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(profile.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        profile.subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        profile.simpleExplanation,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBatteryProfileDialog = false }) { Text("Done") }
+            }
+        )
+    }
+    if (showPushDialog) {
+        val hasDistributor = remember {
+            com.voxa.sip.service.SipPushManager.hasUnifiedPushDistributor(context)
+        }
+        var showAdvancedPush by remember { mutableStateOf(false) }
+        var providerInput by remember(pushProvider) { mutableStateOf(pushProvider) }
+        var paramInput by remember(pushParam) { mutableStateOf(pushParam) }
+        var tokenInput by remember(pushToken) { mutableStateOf(pushToken) }
+        AlertDialog(
+            onDismissRequest = { showPushDialog = false },
+            icon = { Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            title = { Text("Instant Incoming Call Alerts", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        "Voxa can wake your phone the moment someone calls — even in deep sleep — so no call is ever missed.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (hasDistributor) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(12.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    "A message app that supports instant call alerts is installed. Voxa set it up automatically — nothing to configure.",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Use instant call alerts", fontWeight = FontWeight.SemiBold)
+                        Switch(checked = pushEnabled, onCheckedChange = { vm.setPushEnabled(it) })
+                    }
+                    TextButton(onClick = { showAdvancedPush = !showAdvancedPush }) {
+                        Text(
+                            if (showAdvancedPush) "Hide advanced provider settings"
+                            else "Advanced: my calling provider gave me push details",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                    if (showAdvancedPush) {
+                        Text(
+                            "Raw technical values from your SIP provider (push service, app ID, token). Most people never need these.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = providerInput,
+                            onValueChange = { providerInput = it },
+                            label = { Text("Push service (e.g. fcm or unifiedpush)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = paramInput,
+                            onValueChange = { paramInput = it },
+                            label = { Text("App ID") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = tokenInput,
+                            onValueChange = { tokenInput = it },
+                            label = { Text("Push token") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        TextButton(onClick = {
+                            vm.setPushProvider(providerInput)
+                            vm.setPushParam(paramInput)
+                            vm.setPushToken(tokenInput)
+                            android.widget.Toast.makeText(context, "Provider push details saved", android.widget.Toast.LENGTH_SHORT).show()
+                        }) { Text("Save provider details") }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPushDialog = false }) { Text("Done") }
+            }
+        )
+    }
+
+    val ringtonePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val uri = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, android.net.Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                result.data?.getParcelableExtra<android.net.Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            }
+            scope.launch {
+                vm.repo.setGlobalRingtone(uri?.toString() ?: "silent")
+                withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    val label = if (uri == null) "Silent" else "Ringtone updated"
+                    android.widget.Toast.makeText(context, label, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val currentVersion = remember {
+        try {
+            val pm = context.packageManager
+            val pkgName = context.packageName
+            pm.getPackageInfo(pkgName, 0)?.versionName ?: "1.0"
+        }
+        catch (e: Exception) {
+            "1.0"
+        }
+    }
+
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var updateRelease by remember { mutableStateOf<UpdateChecker.GitHubRelease?>(null) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var showFontSizeDialog by remember { mutableStateOf(false) }
+    var showAppIconDialog by remember { mutableStateOf(false) }
+
+    if (showFontSizeDialog) {
+        AlertDialog(
+            onDismissRequest = { showFontSizeDialog = false },
+            title = { Text("Select Font Size") },
+            text = {
+                Column {
+                    fontSizeOptions.forEach { (label, multiplier) ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                vm.setFontSize(context, multiplier)
+                                showFontSizeDialog = false
+                            }.padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = fontSizeMultiplier == multiplier, onClick = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(label)
+                        }
+                    }
+                }
+            },
+            confirmButton = {}
+        )
+    }
+
+    if (showAppIconDialog) {
+        AlertDialog(
+            onDismissRequest = { showAppIconDialog = false },
+            title = { Text("Choose App Icon") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    val icons = listOf(
+                        "Default" to R.drawable.ic_launcher_foreground,
+                        "Green" to R.drawable.ic_phone_green,
+                        "Blue" to R.drawable.ic_phone_blue,
+                        "Red" to R.drawable.ic_phone_red
+                    )
+
+                    icons.chunked(2).forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            row.forEach { (alias, resId) ->
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (appIconAlias == alias) MaterialTheme.colorScheme.primaryContainer
+                                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                                        )
+                                        .clickable {
+                                            vm.setAppIcon(context, alias)
+                                            com.voxa.sip.util.AppIconHelper.setAppIcon(context, alias)
+                                            showAppIconDialog = false
+                                            showRestartDialog = true
+                                        }
+                                        .padding(12.dp)
+                                ) {
+                                    androidx.compose.foundation.Image(
+                                        painter = androidx.compose.ui.res.painterResource(resId),
+                                        contentDescription = alias,
+                                        modifier = Modifier.size(64.dp)
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = alias,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (appIconAlias == alias) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                }
+                            }
+                            if (row.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {}
+        )
+    }
+
+    if (showUpdateDialog) {
+        val release = updateRelease ?: return
+        AlertDialog(
+            onDismissRequest = { showUpdateDialog = false },
+            icon = { Icon(Icons.Default.SystemUpdate, null) },
+            title = { Text("Update Available") },
+            text = {
+                Column {
+                    Text("Version ${release.tagName.trimStart('v')} is available.")
+                    if (!release.body.isNullOrBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(release.body.take(300), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showUpdateDialog = false
+                    if (release.htmlUrl.isNotBlank()) {
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.htmlUrl)))
+                        } catch (_: Exception) {
+                            android.widget.Toast.makeText(context, "No browser app found", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }) { Text("Download") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUpdateDialog = false }) { Text("Later") }
+            }
+        )
+    }
+
+    Scaffold(
+        topBar = {
+            VoxaTopBar(accounts = accounts, vm = vm, title = "All Settings", onBack = onBack)
+        }
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .background(MaterialTheme.colorScheme.background)
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 760.dp)
+                    .align(Alignment.TopCenter)
+                    .navigationBarsPadding(),
+                contentPadding = PaddingValues(bottom = 32.dp)
+            ) {
+            item {
+                Surface(
+                    onClick = { onNavigateToFeatures() },
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(26.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Explore Voxa 3.0 Features",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Simple guide to everything Voxa can do",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            stickyHeader { SettingsSection("Updates") }
+            item {
+                SettingsRow(
+                    icon = Icons.Default.SystemUpdate,
+                    title = "Check for Updates",
+                    subtitle = if (checkingUpdate) "Checking…" else "Current version: $currentVersion",
+                    trailing = { if (checkingUpdate) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) },
+                    onClick = {
+                        if (!checkingUpdate) {
+                            checkingUpdate = true
+                            scope.launch {
+                                val release = UpdateChecker.checkForUpdates(currentVersion)
+                                checkingUpdate = false
+                                if (release != null) {
+                                    updateRelease = release
+                                    showUpdateDialog = true
+                                } else {
+                                    android.widget.Toast.makeText(context, "You're on the latest version!", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    }
+                )
+            }
+
+            stickyHeader { SettingsSection("Audio") }
+            item {
+                val ringtoneLabel = when {
+                    globalRingtone == null -> "Default"
+                    globalRingtone == "silent" -> "Silent"
+                    else -> {
+                        try {
+                            globalRingtone?.let { uri ->
+                                RingtoneManager.getRingtone(context, Uri.parse(uri))?.getTitle(context)
+                            } ?: "Default"
+                        } catch (_: Exception) { "Default" }
+                    }
+                }
+
+                SettingsRow(
+                    icon = Icons.Default.NotificationsActive,
+                    title = "Ringtone",
+                    subtitle = ringtoneLabel,
+                    onClick = {
+                        val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_RINGTONE)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Select Ringtone")
+                            if (!globalRingtone.isNullOrBlank() && globalRingtone != "silent") {
+                                putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(globalRingtone))
+                            }
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
+                        }
+                        ringtonePickerLauncher.launch(intent)
+                    }
+                )
+            }
+
+            item {
+                val globalVibrate by vm.globalVibrate.collectAsState()
+                SettingsRow(
+                    icon = Icons.Default.Vibration,
+                    title = "Vibrate on Ring",
+                    subtitle = "Vibrate when receiving incoming calls",
+                    trailing = { Switch(checked = globalVibrate, onCheckedChange = { vm.setGlobalVibrate(it) }) },
+                    onClick = { vm.setGlobalVibrate(!globalVibrate) }
+                )
+            }
+
+            item {
+                SettingsRow(
+                    icon = Icons.Default.HeadsetMic,
+                    title = "Call Audio Quality",
+                    subtitle = "How echo, background noise & mic gain are handled",
+                    onClick = { showCallAudioInfo = true }
+                )
+            }
+
+            stickyHeader { SettingsSection("Audio Codecs") }
+            item {
+                SettingsRow(
+                    icon = Icons.Default.Audiotrack,
+                    title = "Audio Codecs",
+                    subtitle = activeAccount?.codec?.name ?: "Configure Codecs",
+                    onClick = {
+                        onNavigateToCodecs()
+                    }
+                )
+            }
+
+            stickyHeader { SettingsSection("General") }
+            item {
+                val fullScreenPhoto by vm.fullScreenContactPhoto.collectAsState()
+                SettingsRow(
+                    icon = Icons.Default.Image,
+                    title = "Full Screen Contact Photo",
+                    subtitle = "Show hi-res contact photo full screen during calls",
+                    trailing = {
+                        Switch(
+                            checked = fullScreenPhoto,
+                            onCheckedChange = { vm.setFullScreenContactPhoto(it) }
+                        )
+                    },
+                    onClick = { vm.setFullScreenContactPhoto(!fullScreenPhoto) }
+                )
+            }
+
+            item {
+                val fontSizeLabel = fontSizeOptions.find { it.second == fontSizeMultiplier }?.first ?: "Normal"
+                SettingsRow(
+                    icon = Icons.Default.TextFields,
+                    title = "Font Size",
+                    subtitle = fontSizeLabel,
+                    onClick = { showFontSizeDialog = true }
+                )
+            }
+
+            item {
+                val integrationMode by vm.callIntegrationMode.collectAsState()
+                SettingsRow(
+                    icon = Icons.Default.PhoneInTalk,
+                    title = "Google Phone Integration",
+                    subtitle = integrationMode.title,
+                    onClick = { onNavigateToCallIntegration() }
+                )
+            }
+
+            item {
+                SettingsRow(
+                    icon = Icons.Default.Dialpad,
+                    title = "Dialpad Style",
+                    subtitle = when (keypadDesign) {
+                        KeypadDesign.Rounded -> "Rounded"
+                        KeypadDesign.Ring -> "Ring"
+                        KeypadDesign.Grid -> "Grid"
+                    },
+                    onClick = { onNavigateToDialpadStyle() }
+                )
+            }
+
+            item {
+                SettingsRow(
+                    icon = Icons.Default.Brush,
+                    title = "Choose App Icon",
+                    subtitle = appIconAlias,
+                    onClick = {
+                        showAppIconDialog = true
+                    }
+                )
+            }
+
+            item {
+                val mode by vm.incomingCallMode.collectAsState()
+                SettingsRow(
+                    icon = Icons.Default.Call,
+                    title = "Incoming Call Style",
+                    subtitle = if (mode == IncomingCallMode.Slider) "Slider" else "Buttons",
+                    onClick = {
+                        onNavigateToIncomingCallStyle()
+                    }
+                )
+            }
+
+            item {
+                val themeMode by vm.themeMode.collectAsState()
+                val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+                SettingsRow(
+                    icon = Icons.Default.DisplaySettings,
+                    title = "App Theme",
+                    subtitle = when(themeMode) {
+                        ThemeMode.Dark -> "Dark"
+                        ThemeMode.Light -> "Light"
+                        ThemeMode.Obsidian -> "Obsidian"
+                        ThemeMode.Quartz -> "Quartz"
+                        ThemeMode.Dynamic -> "Dynamic (Wallpaper)"
+                        ThemeMode.System -> "System (${if(systemDark) "Dark" else "Light"})"
+                    },
+                    onClick = { onNavigateToTheme() }
+                )
+            }
+
+            item {
+                val dndEnabled by vm.dndEnabled.collectAsState()
+                SettingsRow(
+                    icon = Icons.Default.DoNotDisturbOn,
+                    title = "Do Not Disturb",
+                    subtitle = "Silence ringtone & vibration (calls still received)",
+                    trailing = { Switch(checked = dndEnabled, onCheckedChange = { vm.setDnd(it) }) },
+                    onClick = { vm.setDnd(!dndEnabled) }
+                )
+            }
+
+            item { SettingsSection("Recording") }
+            item {
+                val autoRecordEnabled by vm.autoRecordEnabled.collectAsState()
+                SettingsRow(
+                    icon = Icons.Default.RadioButtonChecked,
+                    title = "Auto Record Calls",
+                    subtitle = "Automatically record every call",
+                    trailing = {
+                        Switch(
+                            checked = autoRecordEnabled,
+                            onCheckedChange = { vm.setAutoRecord(context, it) },
+                            enabled = true
+                        )
+                    },
+                    onClick = { vm.setAutoRecord(context, !autoRecordEnabled) }
+                )
+            }
+
+            stickyHeader { SettingsSection("System") }
+            item {
+                SettingsRow(
+                    icon = Icons.AutoMirrored.Filled.List,
+                    title = "Activity Log",
+                    subtitle = "View full system activity logs",
+                    onClick = { onNavigateToLogs() }
+                )
+            }
+
+            item {
+                SettingsRow(
+                    icon = Icons.Default.DeleteSweep,
+                    title = "Clear Call History",
+                    subtitle = "Remove all call log entries",
+                    onClick = {
+                        scope.launch {
+                            vm.clearCallHistory()
+                            android.widget.Toast.makeText(context, "Call history cleared", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                )
+            }
+
+            stickyHeader { SettingsSection("Battery & Incoming Alerts") }
+            item {
+                SettingsRow(
+                    icon = Icons.Default.BatterySaver,
+                    title = "Battery Saver Mode",
+                    subtitle = batteryProfile.title,
+                    onClick = { showBatteryProfileDialog = true }
+                )
+            }
+            item {
+                val pushSubtitle = if (pushEnabled && pushToken.isNotBlank()) {
+                    "On (${pushProvider.uppercase()})"
+                } else if (pushEnabled) {
+                    "On — automatic setup"
+                } else {
+                    "So calls ring even in deep sleep"
+                }
+                SettingsRow(
+                    icon = Icons.Default.NotificationsActive,
+                    title = "Instant Incoming Call Alerts",
+                    subtitle = pushSubtitle,
+                    onClick = { showPushDialog = true }
+                )
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                item {
+                    val canFullScreen = remember { com.voxa.sip.service.SipPushManager.canUseFullScreenIntent(context) }
+                    SettingsRow(
+                        icon = Icons.Default.Fullscreen,
+                        title = "Lock-Screen Incoming Call Alerts",
+                        subtitle = if (canFullScreen) "Full-screen intent granted" else "Tap to allow full-screen call alerts",
+                        onClick = { com.voxa.sip.service.SipPushManager.openFullScreenIntentSettings(context) }
+                    )
+                }
+            }
+
+            stickyHeader { SettingsSection("Connection & Troubleshooting") }
+            item {
+                SettingsRow(
+                    icon = Icons.Default.NetworkCheck,
+                    title = "Connection Tester",
+                    subtitle = "Check call quality, audio & server speed",
+                    onClick = { onNavigateToServerInspector() }
+                )
+            }
+            item {
+                val subtitle = when {
+                    turnUsername.isNotBlank() && turnServer.isNotBlank() -> "Relay active: $turnServer"
+                    else -> "Automatic (most users don't need to change this)"
+                }
+                SettingsRow(
+                    icon = Icons.Default.Wifi,
+                    title = "Call Connection Helper",
+                    subtitle = subtitle,
+                    onClick = { showNatDialog = true }
+                )
+            }
+            item {
+                SettingsRow(
+                    icon = Icons.Default.Restore,
+                    title = "Reset Settings",
+                    subtitle = "Restore all preferences to defaults",
+                    onClick = { showResetDialog = true }
+                )
+            }
+
+            stickyHeader { SettingsSection("About") }
+            item {
+                SettingsRow(
+                    icon = Icons.Default.PrivacyTip,
+                    title = "Privacy Policy",
+                    subtitle = "Data usage & permissions",
+                    onClick = { onNavigateToPrivacy() }
+                )
+            }
+
+            item {
+                SettingsRow(
+                    icon = Icons.Default.Info,
+                    title = "About Voxa",
+                    subtitle = "Version, security & updates",
+                    onClick = { onNavigateToAbout() }
+                )
+            }
+            }
+        }
+    }
+}
+
+@Composable
+fun NatTraversalDialog(
+    turnServer: String,
+    turnUsername: String,
+    turnPassword: String,
+    turnTransport: TurnTransport,
+    onServerChange: (String) -> Unit,
+    onUsernameChange: (String) -> Unit,
+    onPasswordChange: (String) -> Unit,
+    onTransportChange: (TurnTransport) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var showTurnPass by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Call Connection Helper") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "Voxa connects your calls directly by default. You only need to fill this in if your office Wi-Fi or mobile carrier blocks voice calls and your provider gave you a backup relay server.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = turnServer,
+                    onValueChange = onServerChange,
+                    label = { Text("Backup Relay Address (optional)") },
+                    placeholder = { Text("Leave blank for automatic") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = turnUsername,
+                    onValueChange = onUsernameChange,
+                    label = { Text("Relay Username (optional)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = turnPassword,
+                    onValueChange = onPasswordChange,
+                    label = { Text("Relay Password (optional)") },
+                    singleLine = true,
+                    visualTransformation = if (showTurnPass) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showTurnPass = !showTurnPass }) {
+                            Icon(if (showTurnPass) Icons.Default.VisibilityOff else Icons.Default.Visibility, null)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Column {
+                    Text(
+                        text = "Connection Type",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 4.dp)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TurnTransport.entries.forEach { tp ->
+                            FilterChip(
+                                selected = turnTransport == tp,
+                                onClick = { onTransportChange(tp) },
+                                label = { Text(tp.name) }
+                            )
+                        }
+                    }
+                    Text(
+                        text = "UDP is fastest. Pick TCP or TLS only if your network blocks regular calls.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                Text(
+                    text = "Saved securely on your device and applied automatically.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Done") }
+        }
+    )
+}
+
+@Composable
+fun CallAudioQualityDialog(
+    ecEnabled: Boolean,
+    nsEnabled: Boolean,
+    agcEnabled: Boolean,
+    onEcChange: (Boolean) -> Unit,
+    onNsChange: (Boolean) -> Unit,
+    onAgcChange: (Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Call Audio Quality") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "These processing levels apply to all SIP accounts.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                AudioQualityToggleRow(
+                    title = "Noise Suppression",
+                    subtitle = "Reduces background sounds like traffic or wind",
+                    checked = nsEnabled,
+                    onCheckedChange = onNsChange
+                )
+                AudioQualityToggleRow(
+                    title = "Echo Cancellation",
+                    subtitle = "Stops you from hearing your own voice repeated",
+                    checked = ecEnabled,
+                    onCheckedChange = onEcChange
+                )
+                AudioQualityToggleRow(
+                    title = "Auto Gain Control",
+                    subtitle = "Adjusts how loud your voice is picked up",
+                    checked = agcEnabled,
+                    onCheckedChange = onAgcChange
+                )
+                if (nsEnabled || ecEnabled) {
+                    Text(
+                        text = "Warning: noise suppression & echo cancellation can keep the microphone muted/silent on some devices. Turn them off if callers can't hear you.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Done") }
+        }
+    )
+}
+
+@Composable
+private fun AudioQualityToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+fun SettingsSection(title: String) {
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 6.dp, end = 20.dp)
+        )
+    }
+}
+
+@Composable
+fun SettingsRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    trailing: @Composable (() -> Unit)? = null,
+    onClick: () -> Unit
+) {
+    val isGlass = LocalGlassMode.current != com.voxa.sip.ui.theme.GlassMode.None
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = if (isGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .then(if (isGlass) Modifier.glass(RoundedCornerShape(20.dp)) else Modifier)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (trailing != null) {
+                Spacer(Modifier.width(8.dp))
+                trailing.invoke()
+            }
+        }
+    }
+}

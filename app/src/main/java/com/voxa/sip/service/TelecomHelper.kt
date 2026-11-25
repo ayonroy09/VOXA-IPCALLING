@@ -1,0 +1,286 @@
+package com.voxa.sip.service
+
+import android.Manifest
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.Icon
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.telecom.PhoneAccount
+import android.telecom.PhoneAccountHandle
+import android.telecom.TelecomManager
+import androidx.core.content.ContextCompat
+import com.voxa.sip.R
+import com.voxa.sip.data.model.CallIntegrationMode
+
+/**
+ * Manages Android Telecom PhoneAccount registration and call handoff for both:
+ * 1. Groundwire-style `SYSTEM_DIALER` mode (`CAPABILITY_CALL_PROVIDER` supporting `tel:` + `sip:`),
+ *    which surfaces Voxa natively inside Google Phone -> Settings -> Calling accounts.
+ * 2. Standalone `SELF_MANAGED` mode (`CAPABILITY_SELF_MANAGED`) for in-app call UI.
+ */
+object TelecomHelper {
+
+    private const val TAG = "TelecomHelper"
+    private const val ACCOUNT_ID_SYSTEM = "VOXA_SYSTEM_SIP_ACCOUNT"
+    private const val ACCOUNT_ID_SELF_MANAGED = "VOXA_SELF_MANAGED_SIP_ACCOUNT"
+
+    @Volatile
+    var currentMode: CallIntegrationMode = CallIntegrationMode.SYSTEM_DIALER
+        private set
+
+    @Volatile
+    var syncSystemCallLog: Boolean = true
+        private set
+
+    fun getSystemPhoneAccountHandle(context: Context): PhoneAccountHandle {
+        val componentName = ComponentName(context, SipConnectionService::class.java)
+        return PhoneAccountHandle(componentName, ACCOUNT_ID_SYSTEM)
+    }
+
+    fun getSelfManagedPhoneAccountHandle(context: Context): PhoneAccountHandle {
+        val componentName = ComponentName(context, SipConnectionService::class.java)
+        return PhoneAccountHandle(componentName, ACCOUNT_ID_SELF_MANAGED)
+    }
+
+    fun getPhoneAccountHandle(
+        context: Context,
+        mode: CallIntegrationMode = currentMode
+    ): PhoneAccountHandle {
+        return when (mode) {
+            CallIntegrationMode.SYSTEM_DIALER -> getSystemPhoneAccountHandle(context)
+            else -> getSelfManagedPhoneAccountHandle(context)
+        }
+    }
+
+    fun isSystemPhoneAccountEnabled(context: Context): Boolean {
+        return try {
+            val tm = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
+            val account = tm.getPhoneAccount(getSystemPhoneAccountHandle(context))
+            account?.isEnabled == true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun isSystemDialerActiveForCalls(context: Context): Boolean {
+        return currentMode == CallIntegrationMode.SYSTEM_DIALER && isSystemPhoneAccountEnabled(context)
+    }
+
+    fun openCallingAccountsSettings(context: Context): Boolean {
+        return try {
+            val intent = Intent(TelecomManager.ACTION_CHANGE_PHONE_ACCOUNTS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        } catch (e: Exception) {
+            android.util.Log.e(TAG, "Failed to open Calling Accounts settings", e)
+            false
+        }
+    }
+
+    fun registerPhoneAccount(
+        context: Context,
+        mode: CallIntegrationMode = currentMode,
+        syncCallLog: Boolean = syncSystemCallLog,
+        accountLabel: String? = null,
+        sipAddress: String? = null
+    ) {
+        currentMode = mode
+        syncSystemCallLog = syncCallLog
+        val telecomManager = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
+
+        if (mode == CallIntegrationMode.DISABLED) {
+            try { telecomManager.unregisterPhoneAccount(getSystemPhoneAccountHandle(context)) } catch (_: Throwable) {}
+            try { telecomManager.unregisterPhoneAccount(getSelfManagedPhoneAccountHandle(context)) } catch (_: Throwable) {}
+            return
+        }
+
+        val appName = context.getString(R.string.app_name)
+        val cleanAccLabel = accountLabel?.trim()?.takeIf { it.isNotBlank() && !it.equals(appName, ignoreCase = true) }
+        val displayLabel = if (cleanAccLabel != null) "$appName ($cleanAccLabel)" else appName
+        val cleanSipUri = sipAddress?.trim()
+            ?.removePrefix("sip:")
+            ?.removePrefix("sips:")
+            ?.takeIf { it.isNotBlank() }
+            ?: "voxa@voxa.sip"
+        val accountAddressUri = Uri.fromParts(PhoneAccount.SCHEME_SIP, cleanSipUri, null)
+
+        if (mode == CallIntegrationMode.SYSTEM_DIALER) {
+            // Unregister self-managed handle so Google Phone doesn't see duplicate entries
+            try { telecomManager.unregisterPhoneAccount(getSelfManagedPhoneAccountHandle(context)) } catch (_: Throwable) {}
+
+            val handle = getSystemPhoneAccountHandle(context)
+            val extras = Bundle().apply {
+                if (!syncCallLog) {
+                    putBoolean("android.telecom.extra.SKIP_CALL_LOGGING", true)
+                }
+            }
+
+            // Explicitly set SIP address & subscriptionAddress + Voxa icon so Google Phone
+            // always labels this Calling Account as "Voxa" and never falls back to a SIM carrier name.
+            val builder = PhoneAccount.builder(handle, displayLabel)
+                .setCapabilities(PhoneAccount.CAPABILITY_CALL_PROVIDER)
+                .setShortDescription("Voxa Internet Calling")
+                .setAddress(accountAddressUri)
+                .setSubscriptionAddress(accountAddressUri)
+                .addSupportedUriScheme(PhoneAccount.SCHEME_TEL)
+                .addSupportedUriScheme(PhoneAccount.SCHEME_SIP)
+                .setHighlightColor(Color.parseColor("#06B6D4"))
+                .setExtras(extras)
+
+            try {
+                builder.setIcon(Icon.createWithResource(context, R.drawable.ic_notif_call))
+            } catch (_: Throwable) {}
+
+            try {
+                telecomManager.registerPhoneAccount(builder.build())
+                android.util.Log.i(TAG, "Registered SYSTEM_DIALER PhoneAccount: label='$displayLabel', addr='$cleanSipUri'")
+            } catch (e: Exception) {
+                android.util.Log.e(TAG, "Failed to register system PhoneAccount: ${e.message}", e)
+            }
+        } else {
+            // SELF_MANAGED or CALL_REDIRECTION (uses self-managed connection for SIP leg)
+            try { telecomManager.unregisterPhoneAccount(getSystemPhoneAccountHandle(context)) } catch (_: Throwable) {}
+
+            val handle = getSelfManagedPhoneAccountHandle(context)
+            try { telecomManager.unregisterPhoneAccount(handle) } catch (_: Throwable) {}
+
+            val extras = Bundle().apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    @Suppress("DEPRECATION")
+                    putBoolean(PhoneAccount.EXTRA_LOG_SELF_MANAGED_CALLS, syncCallLog)
+                }
+                if (!syncCallLog) {
+                    putBoolean("android.telecom.extra.SKIP_CALL_LOGGING", true)
+                }
+            }
+
+            val builder = PhoneAccount.builder(handle, displayLabel)
+                .setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED)
+                .setShortDescription("Voxa Internet Calling")
+                .setAddress(accountAddressUri)
+                .setSubscriptionAddress(accountAddressUri)
+                .addSupportedUriScheme("voxa")
+                .addSupportedUriScheme(PhoneAccount.SCHEME_SIP)
+                .setHighlightColor(Color.parseColor("#10B981"))
+                .setExtras(extras)
+
+            try {
+                builder.setIcon(Icon.createWithResource(context, R.drawable.ic_notif_call))
+            } catch (_: Throwable) {}
+
+            try {
+                telecomManager.registerPhoneAccount(builder.build())
+                android.util.Log.i(TAG, "Registered SELF_MANAGED PhoneAccount: label='$displayLabel'")
+            } catch (e: Exception) {
+                android.util.Log.e(TAG, "Failed to register self-managed PhoneAccount: ${e.message}", e)
+            }
+        }
+    }
+
+    /**
+     * Reports an incoming SIP call to Telecom so Google Phone can render it natively.
+     * Returns false when Telecom cannot take the call (mode disabled, Calling Account not
+     * enabled by the user, or addNewIncomingCall threw) so the caller can fall back to
+     * Voxa's own incoming-call UI and never miss a call.
+     */
+    fun reportIncomingCall(context: Context, number: String, name: String, callId: Int = -1): Boolean {
+        val accountEnabled = isSystemPhoneAccountEnabled(context)
+        if (!IncomingCallFallbackPolicy.shouldReportToTelecom(
+                mode = when (currentMode) {
+                    CallIntegrationMode.SYSTEM_DIALER -> CallIntegrationModeStub.SYSTEM_DIALER
+                    CallIntegrationMode.CALL_REDIRECTION -> CallIntegrationModeStub.CALL_REDIRECTION
+                    CallIntegrationMode.SELF_MANAGED -> CallIntegrationModeStub.SELF_MANAGED
+                    CallIntegrationMode.DISABLED -> CallIntegrationModeStub.DISABLED
+                },
+                systemAccountEnabled = accountEnabled
+            )
+        ) {
+            return false
+        }
+
+        val telecomManager = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
+        val useSystem = true
+        val handle = if (useSystem) getSystemPhoneAccountHandle(context) else getSelfManagedPhoneAccountHandle(context)
+        val scheme = if (useSystem) PhoneAccount.SCHEME_TEL else "voxa"
+        val cleanNumber = com.voxa.sip.ui.screens.cleanUri(number).ifBlank { number.removePrefix("sip:") }
+
+        val extras = Bundle().apply {
+            putParcelable(TelecomManager.EXTRA_INCOMING_CALL_ADDRESS, Uri.fromParts(scheme, cleanNumber, null))
+            if (!syncSystemCallLog) {
+                putBoolean("android.telecom.extra.SKIP_CALL_LOGGING", true)
+            }
+            val incomingExtras = Bundle().apply {
+                putString("com.voxa.sip.EXTRA_CALLER_NAME", name)
+                putInt("com.voxa.sip.EXTRA_CALL_ID", callId)
+                putBoolean("com.voxa.sip.EXTRA_IS_SYSTEM_MANAGED", useSystem)
+                if (!syncSystemCallLog) {
+                    putBoolean("android.telecom.extra.SKIP_CALL_LOGGING", true)
+                }
+            }
+            putBundle(TelecomManager.EXTRA_INCOMING_CALL_EXTRAS, incomingExtras)
+        }
+
+        try {
+            telecomManager.addNewIncomingCall(handle, extras)
+            return true
+        } catch (e: Exception) {
+            android.util.Log.e(TAG, "Error reporting incoming call to Telecom: ${e.message}", e)
+            return false
+        }
+    }
+
+    fun placeOutgoingCall(context: Context, number: String, accountId: String): Boolean {
+        if (currentMode == CallIntegrationMode.DISABLED) return false
+
+        // Self-managed ConnectionService is often buggy on Android 8.0/8.1 (API 26/27)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            return false
+        }
+
+        val telecomManager = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
+        val useSystem = isSystemDialerActiveForCalls(context)
+        val handle = if (useSystem) getSystemPhoneAccountHandle(context) else getSelfManagedPhoneAccountHandle(context)
+        val scheme = if (useSystem) PhoneAccount.SCHEME_TEL else "voxa"
+        val cleanNumber = com.voxa.sip.ui.screens.cleanUri(number).ifBlank { number.removePrefix("sip:") }
+        val uri = Uri.fromParts(scheme, cleanNumber, null)
+
+        val extras = Bundle().apply {
+            putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, handle)
+            putString("com.voxa.sip.EXTRA_ACCOUNT_ID", accountId)
+            putString("com.voxa.sip.EXTRA_RAW_NUMBER", number)
+            putBoolean("com.voxa.sip.EXTRA_IS_SYSTEM_MANAGED", useSystem)
+            if (!syncSystemCallLog) {
+                putBoolean("android.telecom.extra.SKIP_CALL_LOGGING", true)
+            }
+            val subExtras = Bundle().apply {
+                putString("com.voxa.sip.EXTRA_ACCOUNT_ID", accountId)
+                putString("com.voxa.sip.EXTRA_RAW_NUMBER", number)
+                putBoolean("com.voxa.sip.EXTRA_IS_SYSTEM_MANAGED", useSystem)
+                if (!syncSystemCallLog) {
+                    putBoolean("android.telecom.extra.SKIP_CALL_LOGGING", true)
+                }
+            }
+            putBundle(TelecomManager.EXTRA_OUTGOING_CALL_EXTRAS, subExtras)
+        }
+
+        return try {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
+                telecomManager.placeCall(uri, extras)
+                true
+            } else {
+                android.util.Log.e(TAG, "CALL_PHONE permission not granted")
+                false
+            }
+        } catch (e: Exception) {
+            android.util.Log.e(TAG, "Error placing call via Telecom: ${e.message}", e)
+            false
+        }
+    }
+}

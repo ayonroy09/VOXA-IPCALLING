@@ -1,0 +1,65 @@
+# Voxa v3.0.0 — Agent Handoff Summary
+
+**Last Verified Build:** `BUILD SUCCESSFUL` (`:app:testDebugUnitTest :app:assembleDebug`) — **12/12 unit tests passing**
+**Compiled APK:** `C:\Users\Roy\Desktop\Voxa-v3.0.0.apk` (copy of `app\build\outputs\apk\debug\app-debug.apk`)
+**Package / Version:** `com.voxa.sip` — `versionCode 300`, `versionName "3.0.0"`
+
+---
+
+## Session: Push Auto-Bind, Live Feature Status & Warning Cleanup (2026-11-25)
+
+1. **One-tap UnifiedPush auto-registration** — `SipPushManager.registerUnifiedPush()` / `hasUnifiedPushDistributor()`: at `SipService.onCreate()` the app now detects any installed UnifiedPush distributor (ntfy, NextPush, Sunup, …) and requests an endpoint; `VoxaPushReceiver` stores it as the `pn-prid` token. Previously push wakes only worked after the user hand-typed raw tokens; now it binds with zero configuration (silent no-op when no distributor is installed).
+2. **Push settings de-cluttered** — the raw `pn-provider` / `pn-param` / `pn-prid` text-field form in `SettingsScreen` is gone from the main flow. New plain-English dialog: green "set up automatically" card when a distributor is present, a single "Use instant call alerts" switch, and the raw provider fields tucked behind an "Advanced" expander with its own save button.
+3. **Live status indicators on Features screen** — Google Phone and encryption cards now show real state ("Active — Voxa answers in your phone app" from `callIntegrationMode`, "Protected — encrypted calls on" from any TLS+SRTP account) with a colored dot; computed from actual VM flows, not static copy.
+4. **Last compiler warning fixed** — `SipCallDelegate.kt` redundant `ci.media.size.toInt()` removed (the final item from the `SipEngine.kt` warnings cleanup backlog).
+5. **Battery architecture re-audited (no drain found)** — verified: burst wake locks released in `finally`, event-driven watchdog (no polling), Doze-aware `setAndAllowWhileIdle` heartbeats with battery-profile-aware cadence, network callback unregistered, infinite animations confined to the on-screen call surface, audio device released on teardown, duplicate Google Phone alerts already suppressed.
+
+---
+
+## Session: P0 One-Way-Audio Fix & Native Incoming Calls (2026-11-25)
+
+1. **P0 fix — silent TX on Google Phone calls** — `ForegroundServiceTypes.kt` (new): FGS type resolver. All service promotions in `SipService.kt` (ringing, CONFIRMED, in-call update, `startServiceForeground`) now advertise `phoneCall | microphone` while a call is active instead of `phoneCall` alone — on Android 14+ `phoneCall` does not grant background mic capture, so Android zeroed the RTP TX stream when the user answered from Google Phone. Idle demotes to `specialUse` (API 34+) / `dataSync`. Matrix covered by `ForegroundServiceTypesTest`.
+2. **CONFIRMED TX health probe** — `SipEngine.withCallMediaAtConfimed()` (runs under `pjsipLock`, no `getMedTransportInfo()`) + a one-shot `TX-PROBE` log 2.5s after CONFIRMED in `SipCallDelegate`: logs `callTx=0 — capture bridge is silent` at the earliest sign of a recurring one-way-audio path.
+3. **Incoming-call fail-safe** — `IncomingCallFallbackPolicy.kt` (new, unit-tested): `reportIncomingCall` returns success and pre-checks the Calling Account; `SipIncomingCallHandler` posts Voxa's own full-screen incoming notification when Telecom can't take the call; `onCreateIncomingConnectionFailed` falls back in-app instead of dropping the call (hangs up only when no UI can render it).
+4. **Zero duplicate UI in Google Phone** — `CallOverlay` in `MainActivity` short-circuits to an "Active call in your Phone app" pill (`ActiveInPhoneAppPill` in `StatusIndicators.kt`) when `isSystemDialerManaged` — Google Phone owns ringing, answering and in-call controls exclusively.
+5. **Plain-English setup** — `CallIntegrationSettingsScreen` now opens with a live Ready / Action-needed badge and a "How this works" card explaining that the phone's usual Phone app rings, with no jargon.
+
+---
+
+## Completed Milestones (Phases 1–3)
+
+1. **Rebrand, Cleanup & Build Modernization**
+   - Migrated package from legacy IPDial to `com.voxa.sip`, removed Start.io ads, SupportKori banners, and third-party Telegram cards.
+   - Upgraded build to AGP `9.1.1`, Kotlin `2.3.10`, KSP `2.3.6`, `compileSdk 36`, added `gradlew.bat` and `gradle.properties` (`-Xmx3072m`).
+   - Designed new adaptive vector launcher icon (`ic_launcher_foreground.xml` / `ic_launcher_background.xml`) and matching pure-white monochrome notification/Telecom icon (`ic_notif_call.xml`).
+
+2. **Encryption, Local Vault & Hardened Balance**
+   - `CryptoHelper.kt`: AndroidKeyStore AES-256-GCM at-rest encryption + PBKDF2-HMAC-SHA256 / AES-256-GCM `.voxabackup` export/import in `AccountsScreen.kt`.
+   - `TlsCaHelper.kt` + `SipTransportManager.kt` + `SipEngine.kt`: TLS 1.2 (`setCaListFile`) + SDES-SRTP (`srtpUse` / `srtpSecureSignaling`) + fail-closed mandatory SRTP enforcement + `CallEncryptionHelper.inspectCallDump()` (no `getMedTransportInfo()`).
+   - Clickable `CallEncryptionBadge` + `CallEncryptionDetailsSheet` on `CallScreen` and `IncomingCallScreen`; AmarIP / WebVoice / Custom Encrypted quick presets + encryption toggles in `AccountsScreen`.
+   - `BalanceRepository.kt`: Strict AmarIP/WebVoice domain matching + custom HTTPS-only `balanceApiUrl` + currency symbol + 5-minute fetch cooldown.
+   - `AppDatabase.kt` + `CallLogRepository.kt`: Explicit Room migrations (`MIGRATION_1_2`, `MIGRATION_2_3`) + 500-entry call log cap.
+
+3. **Groundwire-Style Google Phone / Telecom Integration**
+   - `CallIntegrationMode`: `SYSTEM_DIALER` (`CAPABILITY_CALL_PROVIDER`), `CALL_REDIRECTION` (`VoxaCallRedirectionService` + emergency-number bypass + `CallChooserActivity`), `SELF_MANAGED`, and `DISABLED`, with `CallIntegrationSettingsScreen`.
+   - Fixed dual-call bug where outgoing Google Phone calls triggered a phantom Voxa incoming notification/ringtone (suppresses Voxa notification, ringtone, proximity lock, and audio override when `isSystemDialerManaged == true`; keeps outgoing `EARLY` in `setDialing()`).
+   - Fixed Google Phone showing SIM partner/carrier name instead of **Voxa** by setting SIP `address`/`subscriptionAddress` on `PhoneAccount` and `StatusHints("Voxa • <Account>", voxaIcon, null)` on every `SipConnection`.
+
+4. **RFC 8599 Push, Battery Optimization & Crash Fixes**
+   - `SipPushManager.kt` + `VoxaPushReceiver.kt` + `SipKeepAliveReceiver.kt`: RFC 8599 Contact URI push parameters (`pn-provider`, `pn-param`, `pn-prid`), UnifiedPush + `ACTION_PUSH_WAKE` receiver, Android 14+ `canUseFullScreenIntent()` check, and Doze-aware `AlarmManager.setAndAllowWhileIdle` heartbeats.
+   - Fixed severe battery drain: `medConfig.sndAutoCloseTime = 1`, removed idle startup audio device open, disabled STUN when ICE is off, lowered native log level, replaced 10s reconnect loop with exponential backoff (`15s → 300s`), released burst wake locks immediately in `finally`, deduplicated DataStore flows with `savedAccounts` + `distinctUntilChanged()`.
+   - Fixed crashes: serialized `pjsipLock` in `SipCallDelegate`/`SipAudioController`/`SipEngine`, removed background `startForegroundService()` from `VoxaApplication.onCreate()`, guarded `SipService.onStartCommand()` when `RECORD_AUDIO` is missing.
+
+5. **Material 3 Expressive UI/UX Revamp & Plain-English Copy**
+   - Added `FeaturesScreen.kt` ("Voxa 3.0 Features" guide) accessible from bottom menu & Settings.
+   - Simplified jargon ("NAT Traversal / TURN" → "Call Connection Helper") and added explicit "no incoming call will ever be declined" guarantee + plain-English explanations in parentheses for all three `BatteryProfile` tiers.
+   - Fixed portrait dialpad overlap (clean vertical `Column` instead of overlapping `Box`), centered `FloatingPillNavBar`, updated `VoxaTopBar`, `SearchSection`, `CallLogSection`, `SettingsScreen`, `ContactsScreen`, and `VoxaTheme` surfaceContainer tokens.
+
+---
+
+## Potential Next Tasks / Polish Backlog for Next Agent
+- **Device Testing & Logcat Verification:** Verify live battery drain (`adb shell dumpsys batterystats com.voxa.sip`) and confirm Google Phone label + notification icon on the user's physical Android phone.
+- **Remaining UI Polish:** Audit `ContactsScreen`, `AccountsScreen`, `RecordingsScreen`, `AudioCodecScreen`, and `CallIntegrationSettingsScreen` on small/tall screens for any minor padding or M3 Expressive consistency improvements.
+- **Compiler Warnings Cleanup:** Clean up minor Kotlin warnings in `AccountRepository.kt` (lines 412–420 redundant Elvis) and `SipEngine.kt` (redundant `.toInt()` / `.toLong()` conversions on SWIG types).
+- **Release Signing & Verification:** Run `:app:assembleRelease` once a release keystore is configured to verify R8/ProGuard rules against PJSIP 2.5, Room, Gson, and Compose.
+- **UpdateChecker Repo URL:** Update `app/src/main/java/com/voxa/sip/util/UpdateChecker.kt` once the user creates their GitHub repository.
