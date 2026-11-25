@@ -28,6 +28,13 @@ internal object MicHealthPolicy {
     const val SILENT_SAMPLES_BEFORE_REPAIR = 4
     const val MAX_REPAIRS_PER_CALL = 3
 
+    /**
+     * Bridge-level scale is 0..~255. A phone whose far end hears nothing still shows a
+     * faint noise floor (observed 1..35) — real speech is well above this. Capture below
+     * this level is treated as silence even when non-zero.
+     */
+    const val CAPTURE_ALIVE_MIN = 60L
+
     data class Decision(val action: Int, val reason: String)
 
     fun decide(
@@ -42,8 +49,8 @@ internal object MicHealthPolicy {
         if (muted) return Decision(ACTION_NONE, "muted by user")
         if (!callConfirmed) return Decision(ACTION_NONE, "call not confirmed")
         if (confirmedForMs < MIN_CONFIRMED_MS) return Decision(ACTION_NONE, "settling")
-        if (captureLevel > 0) return Decision(ACTION_NONE, "mic alive")
         if (outgoingLevel > 0) return Decision(ACTION_NONE, "far end already receiving audio")
+        if (captureLevel >= CAPTURE_ALIVE_MIN) return Decision(ACTION_NONE, "mic alive")
         if (silentSamples < SILENT_SAMPLES_BEFORE_REPAIR) {
             return Decision(ACTION_NONE, "confirming silence")
         }

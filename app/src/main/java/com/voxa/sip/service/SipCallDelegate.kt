@@ -156,14 +156,26 @@ class SipCallDelegate(
                 return@probeCallAudioLevels
             }
             if (levels == null) return@probeCallAudioLevels
-            if (levels.captureLevel > 0L) {
+            if (levels.outgoingLevel > 0L || levels.captureLevel >= MicHealthPolicy.CAPTURE_ALIVE_MIN) {
                 micProvenAlive = true
                 if (micSilentSamples > 0) {
-                    log("MIC HEALTH: mic is back (capture=${levels.captureLevel})", false)
+                    log(
+                        "MIC HEALTH: mic is back (capture=${levels.captureLevel}, " +
+                            "outgoing=${levels.outgoingLevel})",
+                        false
+                    )
                 }
                 micSilentSamples = 0
                 return@probeCallAudioLevels
             }
+            // capture 1..CAPTURE_ALIVE_MIN-1 is a noise floor from a dead capture path
+            // (observed on phones whose far end hears nothing): keep escalating.
+            micSilentSamples++
+            log(
+                "MIC HEALTH: faint capture only (capture=${levels.captureLevel}, " +
+                    "outgoing=${levels.outgoingLevel}) — sample $micSilentSamples",
+                true
+            )
             micSilentSamples++
             val decision = MicHealthPolicy.decide(
                 muted = live.isMuted,

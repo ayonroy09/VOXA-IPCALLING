@@ -24,10 +24,17 @@ class MicHealthPolicyTest {
     )
 
     @Test
-    fun `working microphone never triggers a repair`() {
-        val d = decide(capture = 42L, silentSamples = 99)
+    fun `strong capture means the microphone never triggers a repair`() {
+        val d = decide(capture = MicHealthPolicy.CAPTURE_ALIVE_MIN, silentSamples = 99)
         assertEquals(MicHealthPolicy.ACTION_NONE, d.action)
         assertEquals("mic alive", d.reason)
+    }
+
+    @Test
+    fun `faint noise-floor capture with nothing transmitted is still a broken mic`() {
+        // Observed on the failing phone: capture 1..35 while the far end hears nothing.
+        val d = decide(capture = 19L, outgoing = 0L, silentSamples = 99)
+        assertEquals(MicHealthPolicy.ACTION_RECLAIM, d.action)
     }
 
     @Test
