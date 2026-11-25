@@ -9,6 +9,7 @@ import com.voxa.sip.data.model.Transport
 import com.voxa.sip.data.repository.BalanceRepository
 import com.voxa.sip.service.CallEncryptionHelper
 import com.voxa.sip.service.CallRedirectionPolicy
+import com.voxa.sip.service.TelecomHelper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -162,5 +163,21 @@ class VoxaPhase2Test {
         )
         assertEquals(1800, regTimeoutTls)
         assertEquals(0, tlsKa)
+    }
+
+    @Test
+    fun simDefaultWarningOnlyWhenVoxaEnabledButNotDefault() {
+        // Voxa account not enabled in system settings -> no warning (setup card covers it).
+        assertFalse(TelecomHelper.shouldWarnSimIsDefault(systemAccountEnabled = false, isVoxaDefault = false))
+        assertFalse(TelecomHelper.shouldWarnSimIsDefault(systemAccountEnabled = false, isVoxaDefault = true))
+
+        // Voxa enabled and it IS the default -> no warning needed.
+        assertFalse(TelecomHelper.shouldWarnSimIsDefault(systemAccountEnabled = true, isVoxaDefault = true))
+
+        // Voxa enabled but the SIM is the user's default tel: account -> warn.
+        assertTrue(TelecomHelper.shouldWarnSimIsDefault(systemAccountEnabled = true, isVoxaDefault = false))
+
+        // Unknown state (missing permission / no default) -> never warn.
+        assertFalse(TelecomHelper.shouldWarnSimIsDefault(systemAccountEnabled = true, isVoxaDefault = null))
     }
 }

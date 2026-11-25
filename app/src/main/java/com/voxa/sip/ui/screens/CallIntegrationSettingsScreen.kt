@@ -216,6 +216,39 @@ fun CallIntegrationSettingsScreen(
 
                         Spacer(Modifier.height(4.dp))
 
+                        val isVoxaDefault = remember(refreshTick, integrationMode) {
+                            TelecomHelper.isVoxaDefaultOutgoingAccount(context)
+                        }
+                        if (TelecomHelper.shouldWarnSimIsDefault(isSystemAccountEnabled, isVoxaDefault)) {
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = VoxaAmber.copy(alpha = 0.12f)
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        "Why calls may show your SIM operator's name",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        "Your Phone app places calls through the account set as its " +
+                                            "default — right now that is your SIM, so the call screen " +
+                                            "shows the SIM operator's name even when Voxa handles the call. " +
+                                            "To label calls with Voxa, set it as default: Phone app → " +
+                                            "Settings → Calling accounts → Make default.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             Button(
                                 onClick = {

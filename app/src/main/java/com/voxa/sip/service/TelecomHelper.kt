@@ -83,6 +83,37 @@ object TelecomHelper {
         return currentMode == CallIntegrationMode.SYSTEM_DIALER && isSystemPhoneAccountEnabled(context)
     }
 
+    /**
+     * Pure decision for the "your SIM is still the default" warning. Google Phone places
+     * dialpad calls through the user-chosen default outgoing account; when that is the SIM,
+     * the call screen shows the SIM operator's name instead of Voxa, and no app can change
+     * the default programmatically (setUserSelectedOutgoingPhoneAccount is a System API) —
+     * the app can only guide the user to switch it.
+     *
+     * @param isVoxaDefault null = cannot determine (no permission / no tel-capable accounts)
+     */
+    fun shouldWarnSimIsDefault(systemAccountEnabled: Boolean, isVoxaDefault: Boolean?): Boolean {
+        return systemAccountEnabled && isVoxaDefault == false
+    }
+
+    /**
+     * Whether Voxa's system account is the user-selected default for outgoing tel: calls.
+     * Returns null when the state cannot be determined (missing permission or no default).
+     */
+    fun isVoxaDefaultOutgoingAccount(context: Context): Boolean? {
+        return try {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
+                return null
+            }
+            val tm = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
+            val def = tm.getDefaultOutgoingPhoneAccount(PhoneAccount.SCHEME_TEL) ?: return null
+            val handle = getSystemPhoneAccountHandle(context)
+            def.componentName == handle.componentName && def.id == handle.id
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     fun openCallingAccountsSettings(context: Context): Boolean {
         return try {
             val intent = Intent(TelecomManager.ACTION_CHANGE_PHONE_ACCOUNTS).apply {
