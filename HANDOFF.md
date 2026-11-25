@@ -1,8 +1,8 @@
-# Voxa v4.0.0 — Agent Handoff Summary
+# Voxa v4.0.1 — Agent Handoff Summary
 
-**Last Verified Build:** `BUILD SUCCESSFUL` (`:app:testDebugUnitTest :app:assembleDebug`) — **12/12 unit tests passing**
-**Compiled APK:** `C:\Users\Roy\Desktop\Voxa-v4.0.0.apk` (copy of `app\build\outputs\apk\debug\app-debug.apk`)
-**Package / Version:** `com.voxa.sip` — `versionCode 400`, `versionName "4.0.0"`
+**Last Verified Build:** `BUILD SUCCESSFUL` (`:app:testDebugUnitTest :app:assembleDebug`) — **30/30 unit tests passing**
+**Compiled APK:** `app/build/outputs/apk/release/app-release.apk` (`:app:assembleRelease`)
+**Package / Version:** `com.voxa.sip` — `versionCode 401`, `versionName "4.0.1"`
 
 ---
 
@@ -13,6 +13,26 @@
 3. **Live status indicators on Features screen** — Google Phone and encryption cards now show real state ("Active — Voxa answers in your phone app" from `callIntegrationMode`, "Protected — encrypted calls on" from any TLS+SRTP account) with a colored dot; computed from actual VM flows, not static copy.
 4. **Last compiler warning fixed** — `SipCallDelegate.kt` redundant `ci.media.size.toInt()` removed (the final item from the `SipEngine.kt` warnings cleanup backlog).
 5. **Battery architecture re-audited (no drain found)** — verified: burst wake locks released in `finally`, event-driven watchdog (no polling), Doze-aware `setAndAllowWhileIdle` heartbeats with battery-profile-aware cadence, network callback unregistered, infinite animations confined to the on-screen call surface, audio device released on teardown, duplicate Google Phone alerts already suppressed.
+
+---
+
+## Session: Google Phone Microphone Silence (2026-11-25, v4.0.1)
+
+**Symptom:** calls placed from Google Phone connected and the far end was audible, but they could not hear the caller. Calls from inside Voxa were fine.
+
+**Root cause (two compounding defects, both now fixed):**
+1. The only microphone health check in the app sampled `playbackDevMedia.getTxLevel()` — the *playback* port, i.e. how loud we hear the far end. It could never notice a dead mic, so the app logged "outgoing audio path is live" while the far end heard nothing. The real TX signal is the call media's own `txLevel`, and the mic signal is `captureDevMedia.rxLevel`.
+2. Nothing re-opened the capture path after CONFIRMED for calls owned by Google Phone. OEM builds (Samsung OneUI, MIUI, ColorOS) move the device to the cellular "SIM CALL" audio mode when a Telecom connection goes ACTIVE; the telephony HAL then owns the mic and PJSIP reads digital silence. The in-app path hides this because it re-routes audio itself (`routeAudioToDefault()`); the Google Phone path deliberately skips that, and the old watchdog only wrote `AudioManager.mode`, which does not move the input back.
+
+**Fix:**
+- `MicHealthPolicy.kt` (new, unit-tested): repair ladder — reclaim → alternate capture device → give up, with mute/settling guards.
+- `SipEngine.probeCallAudioLevels()` + `repairCallAudio()`: real bridge levels (capture/outgoing/remote) and a fresh `setCaptureDev(-1)` (or an alternate input) followed by `rebridgeLocked()`.
+- `SipCallDelegate`: the in-call watchdog now reclaims the VoIP capture path and runs the repair ladder from measured levels instead of guessing; `reclaimAndReopen()` performs the MODE_NORMAL → IN_COMMUNICATION teardown that makes OEM audio policies drop their cellular routing.
+- `SipAudioRouter.reclaimVoipCapture(forceReroute)`: re-asserts mode, focus and the communication device without changing Google Phone's chosen output route.
+- `SipService.prepareForCallAudio()`: the mic-typed foreground service is promoted from the ConnectionService callback, before SIP media opens.
+- Removed `forceEcForCallAudio()`: `setEcOptions(0, 0)` disables the *platform* echo canceller (pjmedia device-EC branch), it does not "adjust a tail".
+
+**Not verified:** no Android device or emulator is available in this workspace, so the on-device behaviour must be confirmed with one call from Google Phone. The in-app log now carries `MIC PROBE` / `MIC REPAIR` lines that show exactly what the bridge measured.
 
 ---
 

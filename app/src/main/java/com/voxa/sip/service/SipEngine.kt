@@ -530,7 +530,7 @@ object SipEngine {
                             jbMax = 400
                         }
                         uaConfig.apply {
-                            userAgent = "Voxa/3.0 (Android)"
+                            userAgent = "Voxa/4.0 (Android)"
                             maxCalls = 4
                             stunIgnoreFailure = true
 
@@ -932,13 +932,11 @@ object SipEngine {
                 // (Wi-Fi → cellular) doesn't leave audio one-way or silent.
                 callMap.keys.toList().forEach { callId ->
                     try {
-                        // ORDER MATTERS: forceAudioDevicesForCall()/forceEcForCallAudio()
-                        // restart the sound device (pjsua_set_snd_dev / pjsua_set_ec),
-                        // which tears down any previously-established startTransmit
-                        // bridges. So the device/EC must be forced FIRST, and the
-                        // bridges re-established AFTER with fresh media objects.
+                        // ORDER MATTERS: forceAudioDevicesForCall() restarts the sound
+                        // device (pjsua_set_snd_dev), which tears down any previously
+                        // established startTransmit bridges. Restart the device FIRST,
+                        // then re-establish the bridges with fresh media objects.
                         forceAudioDevicesForCall()
-                        forceEcForCallAudio()
                         reconnectAudioPathForCall(callId)
                         log("handleIpChange: reconnected audio for active callId=$callId", false)
                     } catch (e: Throwable) {
@@ -1443,25 +1441,144 @@ object SipEngine {
     }
 
     /**
-     * pjsua only honors EC options when the sound device opens, and logcat showed a
-     * default software EC (33 ms tail) running on top of Samsung's in-call HAL AEC —
-     * the double-EC condition that makes the far end hear nothing. The init-time
-     * medConfig/audDevManager EC settings were evidently not applied. Re-apply the
-     * correct value AFTER the call's sound device is open; pjsua2's setEcOptions
-     * (pjsua_set_ec) restarts the sound device so the setting always takes effect.
+     * Live audio levels of an active call, read straight from the conference bridge.
+     *
+     * [captureLevel] is the microphone as the bridge sees it. A working capture path
+     * always carries a non-zero noise floor, so exact zeros mean the OS is feeding us
+     * silence — the signature of the telephony HAL owning the mic while an OEM build
+     * believes a cellular call is in progress.
      */
-    fun forceEcForCallAudio() {
+    data class CallAudioLevels(
+        val captureLevel: Long,
+        val outgoingLevel: Long,
+        val remoteLevel: Long,
+        val captureDevice: Int,
+        val captureDeviceName: String
+    )
+
+    fun probeCallAudioLevels(callId: Int, onResult: (CallAudioLevels?) -> Unit) {
         runOnPjsipThread {
             registerCurrentThreadEx()
-            synchronized(pjsipLock) {
+            val levels = synchronized(pjsipLock) {
                 try {
-                    val adm = endpoint?.audDevManager() ?: return@runOnPjsipThread
-                    adm.setEcOptions(0, 0)
-                    log("Call audio: PJSIP software EC/NS disabled; device processing only")
+                    val call = callMap[callId] ?: return@synchronized null
+                    val adm = endpoint?.audDevManager() ?: return@synchronized null
+                    val audio = activeAudioMediaLocked(call) ?: return@synchronized null
+                    val captureMedia = adm.captureDevMedia
+                    val devIndex = adm.captureDev
+                    val devName = try {
+                        adm.enumDev().get(devIndex)?.name ?: ""
+                    } catch (_: Throwable) {
+                        ""
+                    }
+                    CallAudioLevels(
+                        captureLevel = captureMedia.rxLevel,
+                        outgoingLevel = audio.txLevel,
+                        remoteLevel = audio.rxLevel,
+                        captureDevice = devIndex,
+                        captureDeviceName = devName
+                    )
                 } catch (e: Throwable) {
-                    log("forceEcForCallAudio failed: ${e.message}", true)
+                    log("probeCallAudioLevels failed for callId=$callId: ${e.message}", true)
+                    null
                 }
             }
+            onResult(levels)
+        }
+    }
+
+    /**
+     * Re-opens the PJSIP capture device and re-establishes both bridges for an active
+     * call. Needed when the mic reports digital silence: an AudioRecord opened while
+     * the telephony HAL owned the capture path keeps returning zeros even after the
+     * audio mode is restored, so a fresh open is the only way back to the real mic.
+     *
+     * [alternateCaptureDevice] escalates to another enumerated input when the
+     * auto-selected device is dead on this build.
+     */
+    fun repairCallAudio(callId: Int, alternateCaptureDevice: Boolean, onDone: (String) -> Unit = {}) {
+        runOnPjsipThread {
+            registerCurrentThreadEx()
+            val outcome = synchronized(pjsipLock) {
+                try {
+                    val adm = endpoint?.audDevManager() ?: return@synchronized "no audio device manager"
+                    val current = adm.captureDev
+                    var target = -1
+                    if (alternateCaptureDevice) {
+                        val devs = adm.enumDev()
+                        for (i in 0 until devs.size) {
+                            val info = try { devs.get(i) } catch (_: Throwable) { null } ?: continue
+                            if (info.inputCount > 0 && i != current) {
+                                target = i
+                                break
+                            }
+                        }
+                    }
+                    val name = if (target >= 0) {
+                        try { adm.enumDev().get(target).name } catch (_: Throwable) { "#$target" }
+                    } else {
+                        "auto"
+                    }
+                    adm.setCaptureDev(target)
+                    rebridgeLocked(callId)
+                    "capture device=$name (id=$target, was $current), bridges re-established"
+                } catch (e: Throwable) {
+                    log("repairCallAudio failed for callId=$callId: ${e.message}", true)
+                    "repair failed: ${e.message}"
+                }
+            }
+            onDone(outcome)
+        }
+    }
+
+    private fun activeAudioMediaLocked(call: Call): AudioMedia? {
+        val ci = call.info
+        for (i in 0 until ci.media.size) {
+            val mi = ci.media.get(i)
+            if (mi.type != pjmedia_type.PJMEDIA_TYPE_AUDIO) continue
+            if (mi.status != pjsua_call_media_status.PJSUA_CALL_MEDIA_ACTIVE) continue
+            return AudioMedia.typecastFromMedia(call.getMedia(mi.index))
+        }
+        return null
+    }
+
+    /**
+     * Bridges capture → call and call → playback and re-applies the current gains and
+     * recorder taps. Callers must hold [pjsipLock] and run on the PJSIP thread.
+     */
+    private fun rebridgeLocked(callId: Int) {
+        val call = callMap[callId] ?: return
+        val adm = endpoint?.audDevManager() ?: return
+        val ci = call.info
+        val captureMedia = adm.captureDevMedia
+        val playbackMedia = adm.playbackDevMedia
+        SipEngine.audioRouter?.requestAudioFocus()
+        val session = _callSession.value
+        val baseGain = if (DeviceUtil.isEmulator()) {
+            SipAudioController.MIC_GAIN_EMULATOR
+        } else {
+            SipAudioController.MIC_GAIN_REAL
+        }
+        for (i in 0 until ci.media.size) {
+            val mi = ci.media.get(i)
+            if (mi.type != pjmedia_type.PJMEDIA_TYPE_AUDIO) continue
+            if (mi.status != pjsua_call_media_status.PJSUA_CALL_MEDIA_ACTIVE) continue
+            val aud = AudioMedia.typecastFromMedia(call.getMedia(mi.index))
+            // RX: call media -> playback (what we hear). TX: capture -> call media.
+            aud.startTransmit(playbackMedia)
+            captureMedia.startTransmit(aud)
+            // Empirical pjsua2 gain direction: adjustTxLevel = mic -> remote.
+            aud.adjustTxLevel(if (session?.isMuted == true) 0f else baseGain)
+            aud.adjustRxLevel(
+                SipAudioController.callVolumeToPjsipLevel(
+                    session?.rxVolume ?: SipAudioController.DEFAULT_RX_VOLUME
+                )
+            )
+            recorder?.let { rec ->
+                aud.startTransmit(rec)
+                captureMedia.startTransmit(rec)
+            }
+            log("audio bridge re-established for callId=$callId stream=$i", false)
         }
     }
 
@@ -1477,40 +1594,8 @@ object SipEngine {
                 try {
                     val call = callMap[callId] ?: return@runOnPjsipThread
                     val ci = call.info
-                    val adm = endpoint?.audDevManager() ?: return@runOnPjsipThread
-                    val captureMedia = adm.captureDevMedia
-                    val playbackMedia = adm.playbackDevMedia
 
-                    SipEngine.audioRouter?.requestAudioFocus()
-
-                    for (i in 0 until ci.media.size) {
-                        val mi = ci.media.get(i)
-                        if (mi.type != pjmedia_type.PJMEDIA_TYPE_AUDIO) continue
-                        if (mi.status != pjsua_call_media_status.PJSUA_CALL_MEDIA_ACTIVE) continue
-                        val aud = AudioMedia.typecastFromMedia(call.getMedia(mi.index))
-                        // Correct PJSIP directions:
-                        //   RX: call media -> playback (speaker)
-                        //   TX: capture (mic) -> call media
-                        aud.startTransmit(playbackMedia)
-                        captureMedia.startTransmit(aud)
-
-                        // Re-apply TX/RX gains so a previous mute/hold state is respected.
-                        val session = _callSession.value
-                        val isEmulator = com.voxa.sip.util.DeviceUtil.isEmulator()
-                        val baseGain = if (isEmulator) SipAudioController.MIC_GAIN_EMULATOR else SipAudioController.MIC_GAIN_REAL
-                        // Empirical pjsua2 gain direction (verified live): adjustTxLevel =
-                        // mic → remote; adjustRxLevel = remote → us (listening). Matches v1.1.5.
-                        aud.adjustTxLevel(if (session?.isMuted == true) 0f else baseGain)
-                        aud.adjustRxLevel(SipAudioController.callVolumeToPjsipLevel(session?.rxVolume ?: SipAudioController.DEFAULT_RX_VOLUME))
-
-                        // Recording: bridge both directions into the recorder if active.
-                        recorder?.let { rec ->
-                            aud.startTransmit(rec)
-                            captureMedia.startTransmit(rec)
-                        }
-
-                        log("reconnectAudioPathForCall: re-established audio path for callId=$callId stream=$i", false)
-                    }
+                    rebridgeLocked(callId)
 
                     // Refresh the negotiated codec too (media may have been re-negotiated).
                     try {

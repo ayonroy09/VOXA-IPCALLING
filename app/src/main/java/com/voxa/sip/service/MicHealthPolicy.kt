@@ -1,0 +1,57 @@
+package com.voxa.sip.service
+
+/**
+ * Decides what to do when a call is up but the microphone delivers digital silence.
+ *
+ * Pure logic (no Android, no PJSIP) so the repair ladder can be unit-tested. The
+ * in-call watchdog feeds it live level readings taken from the conference bridge:
+ *
+ *  - [captureLevel]  microphone -> bridge. A working mic always reports a non-zero
+ *                    noise floor; exact zeros mean the OS is handing us silence
+ *                    (the telephony HAL owns the mic while an OEM build believes a
+ *                    cellular call is in progress).
+ *  - [outgoingLevel] bridge -> far end. Non-zero means the other party is already
+ *                    receiving our audio, so no repair is needed.
+ */
+internal object MicHealthPolicy {
+
+    const val ACTION_NONE = 0
+    /** Re-assert mode/focus/communication device, then reopen the PJSIP sound device. */
+    const val ACTION_RECLAIM = 1
+    /** The auto-selected capture device is dead on this build: try another input. */
+    const val ACTION_ALT_DEVICE = 2
+    const val ACTION_GIVE_UP = 3
+
+    const val MIN_CONFIRMED_MS = 3_000L
+    const val SILENT_SAMPLES_BEFORE_REPAIR = 4
+    const val MAX_REPAIRS_PER_CALL = 2
+
+    data class Decision(val action: Int, val reason: String)
+
+    fun decide(
+        muted: Boolean,
+        callConfirmed: Boolean,
+        confirmedForMs: Long,
+        captureLevel: Long,
+        outgoingLevel: Long,
+        silentSamples: Int,
+        repairsDone: Int
+    ): Decision {
+        if (muted) return Decision(ACTION_NONE, "muted by user")
+        if (!callConfirmed) return Decision(ACTION_NONE, "call not confirmed")
+        if (confirmedForMs < MIN_CONFIRMED_MS) return Decision(ACTION_NONE, "settling")
+        if (captureLevel > 0) return Decision(ACTION_NONE, "mic alive")
+        if (outgoingLevel > 0) return Decision(ACTION_NONE, "far end already receiving audio")
+        if (silentSamples < SILENT_SAMPLES_BEFORE_REPAIR) {
+            return Decision(ACTION_NONE, "confirming silence")
+        }
+        return when {
+            repairsDone == 0 ->
+                Decision(ACTION_RECLAIM, "silent mic: OEM audio mode took the capture path")
+            repairsDone < MAX_REPAIRS_PER_CALL ->
+                Decision(ACTION_ALT_DEVICE, "still silent after reclaim: trying another input device")
+            else ->
+                Decision(ACTION_GIVE_UP, "mic silent after all repairs")
+        }
+    }
+}

@@ -6,7 +6,7 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Voxa 3.0 Expressive Emblem: Sculpted "V" Wave + Voice Pulse -->
+    <!-- Voxa 4.0 Expressive Emblem: Sculpted "V" Wave + Voice Pulse -->
     <!-- Left wing of the V (Emerald to Teal) -->
     <path android:pathData="M31.5,35.5 C29.8,31.8 32.5,28 36.6,28 L39.2,28 C41.6,28 43.8,29.5 44.7,31.7 L54,54.8 L48.4,68.8 C47.3,71.5 43.5,71.5 42.4,68.8 L31.5,35.5 Z">
         <aapt:attr name="android:fillColor">

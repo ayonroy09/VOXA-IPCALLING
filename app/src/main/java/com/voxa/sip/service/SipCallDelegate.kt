@@ -3,6 +3,7 @@ package com.voxa.sip.service
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import com.voxa.sip.data.model.CallDirection
 import com.voxa.sip.data.model.CallSession
@@ -34,6 +35,16 @@ class SipCallDelegate(
     private var ecEnforcedForCallId = -1
     private var mediaDumpScheduled = false
     private var audioWatchdogActive = false
+    // Microphone health, tracked per call (see checkMicHealth()).
+    private var confirmedAtMs = 0L
+    private var micSilentSamples = 0
+    private var micRepairsDone = 0
+    private var micReclaims = 0
+    private var micProbeInFlight = false
+    private var micProvenAlive = false
+    private var micGiveUpLogged = false
+    private var watchdogTicks = 0
+    private var lastReclaimAtMs = 0L
     // Last codec detected for this call — used to avoid redundant state updates.
     private var detectedCodec: String? = null
 
@@ -50,15 +61,32 @@ class SipCallDelegate(
         override fun run() {
             if (!audioWatchdogActive) return
             try {
-                val curMode = audioManager.mode
-                if (curMode != AudioManager.MODE_IN_COMMUNICATION) {
-                    audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-                    log("AUDIO WATCHDOG: mode was $curMode, restored MODE_IN_COMMUNICATION", false)
+                val session = _callSession.value
+                val drifted = audioManager.mode != AudioManager.MODE_IN_COMMUNICATION
+                if (drifted) {
+                    log("AUDIO WATCHDOG: mode was ${audioManager.mode}, reclaiming VoIP capture path", false)
+                    SipEngine.audioRouter?.reclaimVoipCapture()
                 }
-                if (audioManager.isMicrophoneMute &&
-                    _callSession.value?.isMuted != true) {
+                if (audioManager.isMicrophoneMute && session?.isMuted != true) {
                     audioManager.isMicrophoneMute = false
                     log("AUDIO WATCHDOG: cleared microphone mute", false)
+                }
+                val liveCallId = session?.callId ?: -1
+                val now = SystemClock.elapsedRealtime()
+                if (drifted && liveCallId >= 0 &&
+                    micReclaims < MicHealthPolicy.MAX_REPAIRS_PER_CALL &&
+                    now - lastReclaimAtMs > 3_000L
+                ) {
+                    // The AudioRecord opened while the telephony HAL owned the mic keeps
+                    // returning zeros even after the mode is restored, so a fresh open
+                    // is required — not just a mode write.
+                    micReclaims++
+                    lastReclaimAtMs = now
+                    reclaimAndReopen(liveCallId, alternateDevice = false, tag = "MIC RECLAIM #$micReclaims")
+                }
+                watchdogTicks++
+                if (session != null && session.state == CallState.CONFIRMED && watchdogTicks % 3 == 0) {
+                    checkMicHealth(session)
                 }
             } catch (e: Throwable) {
                 log("audio watchdog error: ${e.message}", true)
@@ -67,9 +95,114 @@ class SipCallDelegate(
         }
     }
 
+    /**
+     * Tears the OEM's cellular routing off the audio path and rebuilds it for VoIP:
+     * a brief MODE_NORMAL makes the audio policy drop the "SIM CALL" session, then
+     * mode, focus and the communication device are re-asserted and PJSIP re-opens its
+     * capture device. Only used while repairing a call that already lost the mic.
+     */
+    private fun reclaimAndReopen(callId: Int, alternateDevice: Boolean, tag: String) {
+        audioManager.mode = AudioManager.MODE_NORMAL
+        mainHandler.postDelayed({
+            SipEngine.audioRouter?.reclaimVoipCapture(forceReroute = true)
+            SipEngine.repairCallAudio(callId, alternateCaptureDevice = alternateDevice) { outcome ->
+                log("$tag: $outcome", false)
+            }
+        }, 150L)
+    }
+
+    /**
+     * Rebuilds the capture path once if four seconds after CONFIRMED the microphone has
+     * never reported any signal. Purely level-driven detection cannot fire when the OS
+     * silences a working capture via platform noise suppression, so this guarantees the
+     * input is re-opened at least once per call before the ladder gives up.
+     */
+    private fun ensureMicPathRebuilt(callId: Int) {
+        val live = _callSession.value ?: return
+        if (live.callId != callId || live.state != CallState.CONFIRMED || live.isMuted) return
+        if (micProvenAlive || micRepairsDone > 0 || micReclaims > 0) return
+        micReclaims++
+        // Count the rebuild as the first rung so the level-driven ladder does not
+        // repeat the same reopen and moves straight to another input device.
+        micRepairsDone++
+        lastReclaimAtMs = SystemClock.elapsedRealtime()
+        log("MIC WATCHDOG: capture never proven alive 4s after CONFIRMED — rebuilding VoIP audio path", true)
+        reclaimAndReopen(callId, alternateDevice = false, tag = "MIC REBUILD")
+    }
+
+    /**
+     * Verifies the microphone against real bridge levels instead of assuming it works.
+     *
+     * A working capture path always carries a non-zero noise floor; exact zeros on a
+     * confirmed, unmuted call mean the OS is feeding this app silence. The repair
+     * ladder then re-opens the input, falling back to another capture device.
+     */
+    private fun checkMicHealth(session: CallSession) {
+        if (micProbeInFlight || session.isMuted || confirmedAtMs == 0L) return
+        micProbeInFlight = true
+        val callId = session.callId
+        SipEngine.probeCallAudioLevels(callId) { levels ->
+            micProbeInFlight = false
+            val live = _callSession.value
+            if (live == null || live.callId != callId || live.state != CallState.CONFIRMED) {
+                return@probeCallAudioLevels
+            }
+            if (levels == null) return@probeCallAudioLevels
+            if (levels.captureLevel > 0L) {
+                micProvenAlive = true
+                if (micSilentSamples > 0) {
+                    log("MIC HEALTH: mic is back (capture=${levels.captureLevel})", false)
+                }
+                micSilentSamples = 0
+                return@probeCallAudioLevels
+            }
+            micSilentSamples++
+            val decision = MicHealthPolicy.decide(
+                muted = live.isMuted,
+                callConfirmed = true,
+                confirmedForMs = SystemClock.elapsedRealtime() - confirmedAtMs,
+                captureLevel = levels.captureLevel,
+                outgoingLevel = levels.outgoingLevel,
+                silentSamples = micSilentSamples,
+                repairsDone = micRepairsDone
+            )
+            when (decision.action) {
+                MicHealthPolicy.ACTION_RECLAIM, MicHealthPolicy.ACTION_ALT_DEVICE -> {
+                    val alternate = decision.action == MicHealthPolicy.ACTION_ALT_DEVICE
+                    micRepairsDone++
+                    micSilentSamples = 0
+                    log(
+                        "MIC REPAIR #$micRepairsDone: ${decision.reason} " +
+                            "(capture=${levels.captureLevel}, outgoing=${levels.outgoingLevel}, " +
+                            "remote=${levels.remoteLevel}, device=${levels.captureDeviceName})",
+                        true
+                    )
+                    reclaimAndReopen(callId, alternateDevice = alternate, tag = "MIC REPAIR #$micRepairsDone")
+                }
+                MicHealthPolicy.ACTION_GIVE_UP -> {
+                    if (!micGiveUpLogged) {
+                        micGiveUpLogged = true
+                        log(
+                            "MIC REPAIR: giving up — microphone still silent after " +
+                                "$micRepairsDone repairs. Send this log.",
+                            true
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     private fun startAudioWatchdog() {
         if (audioWatchdogActive) return
         audioWatchdogActive = true
+        watchdogTicks = 0
+        micSilentSamples = 0
+        micRepairsDone = 0
+        micReclaims = 0
+        micGiveUpLogged = false
+        micProvenAlive = false
+        lastReclaimAtMs = 0L
         log("AUDIO WATCHDOG: started", false)
         mainHandler.post(audioWatchdog)
     }
@@ -86,6 +219,11 @@ class SipCallDelegate(
         if (!audioWatchdogActive) return
         audioWatchdogActive = false
         mainHandler.removeCallbacks(audioWatchdog)
+        confirmedAtMs = 0L
+        micSilentSamples = 0
+        micRepairsDone = 0
+        micReclaims = 0
+        micProbeInFlight = false
         log("AUDIO WATCHDOG: stopped", false)
     }
 
@@ -325,7 +463,20 @@ class SipCallDelegate(
                                 Thread.sleep(300)
                                 log("=== MIC VS TX LEVELS (sample every 500ms while speaking) ===", false)
                                 val capMedia = try { SipEngine.endpoint?.audDevManager()?.captureDevMedia } catch (e: Throwable) { null }
-                                val callMedia = try { SipEngine.endpoint?.audDevManager()?.playbackDevMedia } catch (e: Throwable) { null }
+                                // The call's own media carries outgoing audio; sampling the
+                                // playback device here measures our listening level instead.
+                                val callMedia = try {
+                                    val ci = dumpCall.info
+                                    var found: org.pjsip.pjsua2.AudioMedia? = null
+                                    for (i in 0 until ci.media.size) {
+                                        val mi = ci.media.get(i)
+                                        if (mi.type != org.pjsip.pjsua2.pjmedia_type.PJMEDIA_TYPE_AUDIO) continue
+                                        if (mi.status != org.pjsip.pjsua2.pjsua_call_media_status.PJSUA_CALL_MEDIA_ACTIVE) continue
+                                        found = org.pjsip.pjsua2.AudioMedia.typecastFromMedia(dumpCall.getMedia(mi.index))
+                                        break
+                                    }
+                                    found
+                                } catch (e: Throwable) { null }
                                 var recMic: org.pjsip.pjsua2.AudioMediaRecorder? = null
                                 var recTx: org.pjsip.pjsua2.AudioMediaRecorder? = null
                                 try {
@@ -398,40 +549,49 @@ class SipCallDelegate(
                     }
                     try {
                         // Restarting the sound device at CONFIRMED time is essential:
-                        // during EARLY→CONFIRMED the Android audio framework may re-route
+                        // during EARLY→CONFIRMED Telecom and OEM audio policies re-route
                         // or re-open the mic, which silently invalidates the
                         // startTransmit bridges that onCallMediaState() set up during
                         // EARLY. Re-selecting the capture/playback device (auto = -1)
-                        // restarts PJSIP's sound device and re-applies EC settings,
-                        // then reconnectAudioPathForCall() re-establishes the bridges
-                        // with fresh media objects against the live capture device.
+                        // restarts PJSIP's sound device, then
+                        // reconnectAudioPathForCall() re-establishes the bridges with
+                        // fresh media objects against the live capture device.
+                        //
+                        // No EC call here: pjsua2's setEcOptions(0, 0) does not adjust a
+                        // tail, it turns the platform AcousticEchoCanceler off.
                         SipEngine.forceAudioDevicesForCall()
-                        SipEngine.forceEcForCallAudio()
                         SipEngine.reconnectAudioPathForCall(currentCallId)
-                        // One-shot TX health probe at CONFIRMED: playback-side TX level must be
-                        // non-zero shortly after the bridges are (re)established. A zero level
-                        // here is the earliest signature of the one-way-audio bug (silent TX).
+                        confirmedAtMs = SystemClock.elapsedRealtime()
+                        micSilentSamples = 0
+                        micRepairsDone = 0
+                        micReclaims = 0
+                        micGiveUpLogged = false
+                        micProvenAlive = false
+                        // Probe the CALL media, not the playback device: the call's own
+                        // tx level is what the far end receives. The previous probe read
+                        // playbackDevMedia, which measures how loud *we* hear them and
+                        // therefore reported "TX live" while the far end heard nothing.
+                        val probeCallId = currentCallId
                         mainHandler.postDelayed({
-                            try {
-                                SipEngine.runOnPjsipThread {
-                                    SipEngine.registerCurrentThreadEx()
-                                    synchronized(SipEngine.pjsipLock) {
-                                        val callTx = try {
-                                            SipEngine.endpoint?.audDevManager()?.playbackDevMedia?.getTxLevel()?.toInt() ?: -1
-                                        } catch (e: Throwable) {
-                                            log("TX-PROBE sample failed: ${e.message}", true); -1
-                                        }
-                                        if (callTx == 0) {
-                                            log("TX-PROBE: callTx=0 shortly after CONFIRMED — capture bridge is silent; check FGS mic type and audio route", true)
-                                        } else {
-                                            log("TX-PROBE: callTx=$callTx — outgoing audio path is live", false)
-                                        }
-                                    }
+                            SipEngine.probeCallAudioLevels(probeCallId) { levels ->
+                                if (levels == null) {
+                                    log("MIC PROBE: levels unavailable for callId=$probeCallId", false)
+                                    return@probeCallAudioLevels
                                 }
-                            } catch (e: Throwable) {
-                                log("TX-PROBE failed: ${e.message}", true)
+                                if (levels.captureLevel > 0L) micProvenAlive = true
+                                log(
+                                    "MIC PROBE: capture=${levels.captureLevel} " +
+                                        "outgoing=${levels.outgoingLevel} " +
+                                        "remote=${levels.remoteLevel} " +
+                                        "device=${levels.captureDeviceName}(${levels.captureDevice})",
+                                    levels.captureLevel == 0L
+                                )
                             }
                         }, 2500)
+                        // Safety net for OEM builds that never report the audio-mode
+                        // change: if the mic still cannot be proven alive, rebuild the
+                        // capture path once while the call is up.
+                        mainHandler.postDelayed({ ensureMicPathRebuilt(probeCallId) }, 4000)
                         mainHandler.post {
                             if (_callSession.value?.isSystemDialerManaged != true) {
                                 SipEngine.audioRouter?.routeAudioToDefault()

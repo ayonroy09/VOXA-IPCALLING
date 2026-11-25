@@ -224,7 +224,7 @@ fun FeaturesScreen(
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = "VOXA 3.0",
+                                        text = "VOXA 4.0",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = VoxaEmerald

@@ -42,6 +42,70 @@ class SipAudioRouter(
         }
     }
 
+    /**
+     * Re-takes the microphone for this app without changing the visible call route.
+     *
+     * Samsung OneUI, MIUI and ColorOS switch the device into the cellular "SIM CALL"
+     * audio mode the moment a Telecom connection goes ACTIVE. The telephony HAL then
+     * owns the capture path: PJSIP reads digital silence, the far end hears nothing,
+     * while we still hear them (DTMF survives because it never touches the mic).
+     *
+     * Writing MODE_IN_COMMUNICATION alone does not move the mic back. The framework
+     * hands capture to this app again once it holds communication audio focus and a
+     * communication device is selected, so both are re-asserted here. An existing
+     * device choice is preserved so Google Phone keeps its speaker/Bluetooth/eardbud
+     * routing; a device is only picked when the framework reports none.
+     */
+    fun reclaimVoipCapture(forceReroute: Boolean = false): Boolean {
+        val session = SipEngine.callSession.value ?: return false
+        if (session.state == com.voxa.sip.data.model.CallState.DISCONNECTED) return false
+        var changed = false
+
+        if (audioManager.mode != AudioManager.MODE_IN_COMMUNICATION) {
+            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+            changed = true
+        }
+        if (audioManager.isMicrophoneMute) {
+            audioManager.isMicrophoneMute = false
+            changed = true
+        }
+        requestAudioFocus()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val current = audioManager.communicationDevice
+            if (forceReroute && current != null) {
+                // Re-selecting the device makes the framework rebuild the communication
+                // session, which is what hands the input back after the telephony HAL
+                // held it. Without it, a device that is already "selected" keeps the
+                // old, muted capture path.
+                audioManager.clearCommunicationDevice()
+                audioManager.setCommunicationDevice(current)
+                changed = true
+            } else if (current == null) {
+                val wantedType = if (session.isSpeaker) {
+                    android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                } else {
+                    android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                }
+                val device = audioManager.availableCommunicationDevices
+                    .find { it.type == wantedType }
+                    ?: audioManager.availableCommunicationDevices.firstOrNull()
+                device?.let {
+                    audioManager.setCommunicationDevice(it)
+                    changed = true
+                }
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            if (audioManager.isSpeakerphoneOn != session.isSpeaker) {
+                @Suppress("DEPRECATION")
+                audioManager.isSpeakerphoneOn = session.isSpeaker
+                changed = true
+            }
+        }
+        return changed
+    }
+
     fun routeAudioToEarpiece() {
         val session = SipEngine.callSession.value
         if (session != null && session.callId >= 0) {
@@ -83,37 +147,13 @@ class SipAudioRouter(
         @Suppress("DEPRECATION")
         audioManager.isSpeakerphoneOn = on
 
-        // Extend EC tail on speakerphone: the acoustic echo path from speaker to mic
-        // is much longer on speakerphone (especially on low-end / Chinese OEM devices
-        // with large chassis). 600 ms covers even the worst cases.
-        // Only apply if hardware AEC is NOT available to avoid double-processing.
-        val hasHwAec = try { android.media.audiofx.AcousticEchoCanceler.isAvailable() } catch(e: Exception) { false }
-        val isEmulator = com.voxa.sip.util.DeviceUtil.isEmulator()
-
-        if (!hasHwAec || isEmulator) {
-            // setEcOptions is a pjlib call and MUST run on the registered PJSIP
-            // thread; calling it from an unregistered coroutine thread aborts
-            // pjsua (pj_thread_this() assertion). runOnPjsipThread posts it to
-            // the PJSIP thread where registerCurrentThreadEx() makes it safe.
-            SipEngine.runOnPjsipThread {
-                SipEngine.registerCurrentThreadEx()
-                synchronized(SipEngine.pjsipLock) {
-                    try {
-                        val adm = SipEngine.endpoint?.audDevManager()
-                        if (adm != null) {
-                            // The bundled software EC can crash inside AudioRecord on
-                            // Android devices, so rely on the platform audio path.
-                            adm.setEcOptions(0, 0)
-                            Log.d(TAG, "EC tail set to ${if (on) 600 else 500} ms (speaker=$on)")
-                        }
-                    } catch (e: Throwable) {
-                        Log.w(TAG, "Failed to adjust EC tail for speaker=$on: ${e.message}")
-                    }
-                }
-            }
-        } else {
-            Log.d(TAG, "Hardware AEC active, skipping software EC adjustment for speaker.")
-        }
+        // Echo cancellation: leave it entirely to the platform. medConfig already
+        // disables PJSIP's software EC (ecTailLen = 0). pjsua2's setEcOptions(0, 0)
+        // does NOT merely "adjust" a tail — on a device that advertises an audio
+        // device EC (pjmedia's device-EC branch) it calls set_cap(EC, false) and turns
+        // the platform's AcousticEchoCanceler OFF, which is what makes speakerphone
+        // echo back to the far end. So nothing is touched here.
+        Log.d(TAG, "Speaker=$on: platform AEC left alone, software EC disabled")
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (on) {

@@ -117,6 +117,10 @@ class SipConnectionService : ConnectionService() {
         connectionManagerPhoneAccount: PhoneAccountHandle?,
         request: ConnectionRequest?
     ): Connection {
+        // Take the microphone before the SIP call opens its audio device: calls placed
+        // from Google Phone run with this app in the background, and a mic-typed FGS
+        // that lands after capture started leaves the far end hearing silence.
+        SipService.prepareForCallAudio(applicationContext)
         val isSystemManaged = isSystemManagedRequest(connectionManagerPhoneAccount, request)
         Log.d(TAG, "onCreateOutgoingConnection (systemManaged=$isSystemManaged)")
         com.voxa.sip.util.SipLogger.log(TAG, "onCreateOutgoingConnection (systemManaged=$isSystemManaged)")
@@ -255,6 +259,7 @@ class SipConnectionService : ConnectionService() {
         connectionManagerPhoneAccount: PhoneAccountHandle?,
         request: ConnectionRequest?
     ): Connection {
+        SipService.prepareForCallAudio(applicationContext)
         val isSystemManaged = isSystemManagedRequest(connectionManagerPhoneAccount, request)
         Log.d(TAG, "onCreateIncomingConnection (systemManaged=$isSystemManaged)")
         val connection = SipConnection(isSystemManaged)

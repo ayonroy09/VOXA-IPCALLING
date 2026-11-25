@@ -254,7 +254,6 @@ object SipAudioController {
                                 call.reinvite(prm)
                                 SipEngine._callSession.value = session.copy(isOnHold = false)
                                 SipEngine.forceAudioDevicesForCall()
-                                SipEngine.forceEcForCallAudio()
                                 SipEngine.reconnectAudioPathForCall(session.callId)
                             }
                         } catch (e: Throwable) {

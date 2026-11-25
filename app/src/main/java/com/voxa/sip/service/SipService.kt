@@ -29,6 +29,30 @@ import kotlinx.coroutines.withContext
 class SipService : Service() {
 
     companion object {
+        const val ACTION_PREPARE_CALL_AUDIO = "com.voxa.sip.action.PREPARE_CALL_AUDIO"
+
+        /**
+         * Takes the microphone and the call foreground types BEFORE the SIP call opens
+         * its audio device.
+         *
+         * Calls placed from Google Phone run with Voxa in the background. If the
+         * mic-typed foreground service only lands after PJSIP opened its AudioRecord,
+         * Android keeps handing that stream silence for the whole call: we hear the
+         * other side, they hear nothing. The ConnectionService callback runs as part of
+         * a Telecom call, which is exempt from the background FGS start restriction, so
+         * this is the earliest safe point.
+         */
+        fun prepareForCallAudio(context: Context) {
+            val intent = Intent(context, SipService::class.java).apply {
+                action = ACTION_PREPARE_CALL_AUDIO
+            }
+            try {
+                androidx.core.content.ContextCompat.startForegroundService(context, intent)
+            } catch (e: Exception) {
+                Log.w("SipService", "prepareForCallAudio could not start service: ${e.message}")
+            }
+        }
+
         fun start(context: Context, delayStartForeground: Boolean = false) {
             if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) !=
                 android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -387,6 +411,7 @@ class SipService : Service() {
         }
 
         when (intent?.action) {
+            ACTION_PREPARE_CALL_AUDIO -> prepareCallAudioPath()
             ACTION_ANSWER -> {
                 val callId = intent.getIntExtra("callId", -1)
                 SipEngine.answerCall(callId)
@@ -860,6 +885,25 @@ class SipService : Service() {
             RecordingManager.startRecording(applicationContext, session)
         } catch (e: Exception) {
             Log.e("SipService", "Auto-record failed: ${e.message}", e)
+        }
+    }
+
+    /**
+     * Promotes this service to the call foreground types and takes the microphone for
+     * the connection that is about to be placed or answered through Telecom.
+     */
+    private fun prepareCallAudioPath() {
+        try {
+            startServiceForeground()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                updateForegroundType(ForegroundServiceTypes.activeCallType(Build.VERSION.SDK_INT))
+            }
+            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+            audioManager.isMicrophoneMute = false
+            audioRouter.requestAudioFocus()
+            Log.d("SipService", "Call audio prepared before SIP media: mic-typed FGS + communication mode")
+        } catch (e: Exception) {
+            Log.e("SipService", "prepareCallAudioPath failed: ${e.message}", e)
         }
     }
 
