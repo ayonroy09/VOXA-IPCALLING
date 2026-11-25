@@ -36,6 +36,9 @@ class InAppCaptureBridge(
     private var thread: Thread? = null
     @Volatile private var running = false
     private var chunkSeq = 0L
+    private var sourceIndex = 0
+    private var consecutiveSilentChunks = 0
+    private var audioManager: android.media.AudioManager? = null
 
     private var player: Any? = null // org.pjsip.pjsua2.AudioMediaPlayer, created on PJSIP thread
     private var playlistPaths: MutableList<String> = mutableListOf()
@@ -91,6 +94,12 @@ class InAppCaptureBridge(
     @Volatile var bridgeReady: Boolean = false
         private set
 
+    private fun contextOrNull(): android.content.Context? = try {
+        Class.forName("com.voxa.sip.service.SipEngine")
+            .getDeclaredField("appContext")
+            .get(null) as? android.content.Context
+    } catch (_: Throwable) { null }
+
     /** Whether the bridge is currently feeding the call. */
     fun isActive(): Boolean = running
 
@@ -119,16 +128,69 @@ class InAppCaptureBridge(
             }
             audioRecord = rec
             running = true
+            try {
+                audioManager = contextOrNull()?.getSystemService(android.content.Context.AUDIO_SERVICE)
+                    as? android.media.AudioManager
+            } catch (_: Throwable) {}
             thread = Thread({
                 captureLoop(rec)
             }, "voxa-inapp-capture").also { it.start() }
-            onLog("InAppCapture: started plain-mic recorder at ${SAMPLE_RATE} Hz", false)
+            onLog("InAppCapture: started recorder source=${CaptureSourcePolicy.SOURCES[sourceIndex]} at ${SAMPLE_RATE} Hz", false)
             true
         } catch (e: Throwable) {
             running = false
             onLog("InAppCapture: start failed: ${e.message}", true)
             false
         }
+    }
+
+    private fun sourceForIndex(index: Int): Int = when (CaptureSourcePolicy.SOURCES.getOrNull(index)) {
+        "VOICE_COMMUNICATION" -> MediaRecorder.AudioSource.VOICE_COMMUNICATION
+        "VOICE_RECOGNITION" -> MediaRecorder.AudioSource.VOICE_RECOGNITION
+        "CAMCORDER" -> MediaRecorder.AudioSource.CAMCORDER
+        else -> MediaRecorder.AudioSource.MIC
+    }
+
+    /**
+     * Stops the current recorder and starts a new one with the next audio source after
+     * re-asserting the audio mode — the OS often mutes the current source while a
+     * communication session is being re-routed (e.g. speaker toggled before connect).
+     */
+    private fun restartWithNextSource(nextIndex: Int, oldRec: AudioRecord) {
+        try { oldRec.stop() } catch (_: Throwable) {}
+        try { oldRec.release() } catch (_: Throwable) {}
+        sourceIndex = nextIndex
+        consecutiveSilentChunks = 0
+        try {
+            val am = audioManager
+            if (am != null) {
+                am.mode = android.media.AudioManager.MODE_NORMAL
+                am.mode = android.media.AudioManager.MODE_IN_COMMUNICATION
+            }
+        } catch (_: Throwable) {}
+        val minBuf = AudioRecord.getMinBufferSize(
+            SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+        )
+        if (minBuf <= 0) {
+            onLog("InAppCapture: restart: no buffer available", true)
+            running = false
+            return
+        }
+        @Suppress("MissingPermission")
+        val rec = AudioRecord(
+            sourceForIndex(sourceIndex), SAMPLE_RATE,
+            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+            maxOf(minBuf, SAMPLE_RATE)
+        )
+        if (rec.state != AudioRecord.STATE_INITIALIZED) {
+            rec.release()
+            onLog("InAppCapture: restart: source ${CaptureSourcePolicy.SOURCES[sourceIndex]} not initialized", true)
+            running = false
+            return
+        }
+        audioRecord = rec
+        onLog("InAppCapture: restarted with source=${CaptureSourcePolicy.SOURCES[sourceIndex]}", false)
+        captureLoop(rec)
     }
 
     private fun captureLoop(rec: AudioRecord) {
@@ -152,7 +214,24 @@ class InAppCaptureBridge(
                     if (v > peak) peak = v
                 }
                 if (peak == 0) {
-                    onLog("InAppCapture: chunk $chunkSeq is digital silence", true)
+                    val decision = CaptureSourcePolicy.decide(sourceIndex, consecutiveSilentChunks)
+                    when (decision.action) {
+                        CaptureSourcePolicy.Action.KEEP -> {
+                            consecutiveSilentChunks++
+                            onLog("InAppCapture: chunk $chunkSeq is digital silence (${decision.reason})", true)
+                        }
+                        CaptureSourcePolicy.Action.RESTART_NEXT_SOURCE -> {
+                            onLog("InAppCapture: chunk $chunkSeq is digital silence. ${decision.reason}", true)
+                            restartWithNextSource(decision.nextSourceIndex, rec)
+                            return
+                        }
+                        CaptureSourcePolicy.Action.EXHAUSTED -> {
+                            onLog("InAppCapture: chunk $chunkSeq silence. ${decision.reason} — continuing with current source", true)
+                        }
+                    }
+                } else if (consecutiveSilentChunks > 0) {
+                    consecutiveSilentChunks = 0
+                    onLog("InAppCapture: signal returned on chunk $chunkSeq (peak=$peak)", false)
                 }
                 val file = File(chunkDir, "$CHUNK_PREFIX%04d.wav".format(chunkSeq))
                 RandomAccessFile(file, "rw").use { raf ->
