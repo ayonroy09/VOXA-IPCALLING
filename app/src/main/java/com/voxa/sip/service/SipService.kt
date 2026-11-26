@@ -816,9 +816,7 @@ class SipService : Service() {
                             }
 
                             wakeLockManager.acquireWakeLock()
-                            if (!session.isSystemDialerManaged) {
-                                wakeLockManager.acquireProximityWakeLock()
-                            }
+                            wakeLockManager.acquireProximityWakeLock()
                             lastWasConfirmed = true
                             if (callStartTime == 0L) {
                                 callStartTime = System.currentTimeMillis()
@@ -860,9 +858,7 @@ class SipService : Service() {
             audioRouter.routeAudioToDefault()
         }
         wakeLockManager.acquireWakeLock()
-        if (!session.isSystemDialerManaged) {
-            wakeLockManager.acquireProximityWakeLock()
-        }
+        wakeLockManager.acquireProximityWakeLock()
         updateForegroundType(ForegroundServiceTypes.activeCallType(Build.VERSION.SDK_INT))
 
         if (!com.voxa.sip.AppState.isForeground && !session.isSystemDialerManaged) {

@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NetworkCheck
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Settings
@@ -108,14 +109,17 @@ import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.voxa.sip.R
 import com.voxa.sip.data.model.CallDirection
 import com.voxa.sip.data.model.CallSession
 import com.voxa.sip.data.model.CallState
+import com.voxa.sip.data.model.Contact
 import com.voxa.sip.ui.SipViewModel
 import com.voxa.sip.ui.components.AppMenuBottomSheet
 import com.voxa.sip.ui.components.FloatingPillNavBar
@@ -125,6 +129,7 @@ import com.voxa.sip.ui.screens.ActivityLogScreen
 import com.voxa.sip.ui.screens.AudioCodecScreen
 import com.voxa.sip.ui.screens.CallIntegrationSettingsScreen
 import com.voxa.sip.ui.screens.CallScreen
+import com.voxa.sip.ui.screens.ContactDetailsScreen
 import com.voxa.sip.ui.screens.ContactsScreen
 import com.voxa.sip.ui.screens.DialpadScreen
 import com.voxa.sip.ui.screens.DialpadStyleScreen
@@ -163,6 +168,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         AppState.isForeground = true
+        vm.onAppForeground()
         val session = vm.callSession.value
         if (session != null && session.state != CallState.DISCONNECTED) {
             applyLockScreenFlags()
@@ -389,10 +395,7 @@ class MainActivity : ComponentActivity() {
     private fun requestRequiredPermissions() {
         val required = mutableListOf(
             Manifest.permission.RECORD_AUDIO,
-            Manifest.permission.READ_PHONE_STATE,
-            Manifest.permission.CALL_PHONE,
             Manifest.permission.READ_CONTACTS,
-            Manifest.permission.WRITE_CONTACTS,
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             required.add(Manifest.permission.BLUETOOTH_CONNECT)
@@ -456,6 +459,7 @@ sealed class NavDest(val route: String, val label: String, val icon: ImageVector
     object CallIntegration : NavDest("call_integration", "Phone App Integration", Icons.Default.PhoneInTalk)
     object Features : NavDest("features", "Features", Icons.Default.AutoAwesome)
     object ServerInspector : NavDest("server_inspector", "Server Inspector", Icons.Default.NetworkCheck)
+    object ContactDetails : NavDest("contactDetails/{contactId}", "Contact Details", Icons.Default.Person)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -734,7 +738,10 @@ fun MainPagerScreen(
                 2 -> ContactsScreen(
                     vm = vm, 
                     onOpenDrawer = onOpenMenu,
-                    onNavigateToAccounts = { navController.navigate(NavDest.Accounts.route) }
+                    onNavigateToAccounts = { navController.navigate(NavDest.Accounts.route) },
+                    onOpenContactDetails = { contact: Contact ->
+                        navController.navigate("contactDetails/${android.net.Uri.encode(contact.id)}")
+                    }
                 )
             }
         }
@@ -861,6 +868,28 @@ fun AppNavHost(
             ServerInspectorScreen(
                 vm = vm,
                 onBack = { navController.popBackStack() }
+            )
+        }
+        composable(
+            route = NavDest.ContactDetails.route,
+            arguments = listOf(navArgument("contactId") { type = NavType.StringType })
+        ) { backStackEntry ->
+            val contactId = android.net.Uri.decode(
+                backStackEntry.arguments?.getString("contactId").orEmpty()
+            )
+            ContactDetailsScreen(
+                contactId = contactId,
+                vm = vm,
+                onBack = { navController.popBackStack() },
+                onOpenInDialpad = { number ->
+                    vm.prefillDialer(number)
+                    navController.graph.let { graph ->
+                        navController.navigate(NavDest.Keypad.route) {
+                            popUpTo(graph.findStartDestination().id)
+                            launchSingleTop = true
+                        }
+                    }
+                }
             )
         }
     }

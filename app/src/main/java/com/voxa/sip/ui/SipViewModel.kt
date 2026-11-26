@@ -12,6 +12,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Handler
 import android.os.Looper
+import android.provider.ContactsContract
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.ui.text.TextRange
@@ -19,6 +20,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.gson.Gson
+import com.voxa.sip.AppState
 import com.voxa.sip.data.model.AudioDeviceMode
 import com.voxa.sip.data.model.BatteryProfile
 import com.voxa.sip.data.model.CallIntegrationMode
@@ -38,6 +40,7 @@ import com.voxa.sip.data.model.TurnTransport
 import com.voxa.sip.data.repository.AccountRepository
 import com.voxa.sip.data.repository.BalanceRepository
 import com.voxa.sip.data.repository.CallLogRepository
+import com.voxa.sip.data.repository.ContactDetailInfo
 import com.voxa.sip.data.repository.ContactsRepository
 import com.voxa.sip.service.SipAudioController
 import com.voxa.sip.service.SipEngine
@@ -438,6 +441,11 @@ class SipViewModel(app: Application) : AndroidViewModel(app) {
     fun cleanUri(uri: String): String = com.voxa.sip.ui.screens.cleanUri(uri)
     fun cleanDisplayName(name: String, uri: String): String = com.voxa.sip.ui.screens.cleanDisplayName(name, uri)
     fun syncContacts() = viewModelScope.launch { contactsRepo.syncContacts() }
+
+    suspend fun loadContactDetails(contact: Contact): ContactDetailInfo =
+        contactsRepo.loadContactDetails(contact)
+
+    suspend fun deleteContact(contactId: String): Boolean = contactsRepo.deleteContact(contactId)
     fun findContactByNumber(number: String, fallbackContacts: List<Contact>? = null): Contact? =
         contactsRepo.findContactByNumber(number, fallbackContacts ?: _contacts.value)
     suspend fun lookupDeviceContact(number: String): Contact? =
@@ -582,6 +590,53 @@ class SipViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+        registerContactsObserver()
+    }
+
+    private var contactsObserver: ContentObserver? = null
+
+    /**
+     * Instant contact sync: watch the system contacts provider and re-sync
+     * whenever a contact is added, edited or deleted. Debounced so bulk edits
+     * (multi-select delete, account merge) trigger one sync, not dozens.
+     */
+    private fun registerContactsObserver() {
+        if (contactsObserver != null) return
+        val resolver = getApplication<Application>().contentResolver
+        val observer = object : ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            private val pending = java.util.concurrent.atomic.AtomicBoolean(false)
+            override fun onChange(selfChange: Boolean, uri: android.net.Uri?) {
+                if (!pending.compareAndSet(false, true)) return
+                viewModelScope.launch {
+                    kotlinx.coroutines.delay(500)
+                    pending.set(false)
+                    if (AppState.isForeground) {
+                        contactsRepo.syncContacts()
+                    }
+                }
+            }
+        }
+        try {
+            resolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, observer)
+            contactsObserver = observer
+        } catch (e: Exception) {
+            android.util.Log.w("SipViewModel", "Contacts observer registration failed: ${e.message}")
+        }
+    }
+
+    fun onAppForeground() {
+        viewModelScope.launch { contactsRepo.syncContacts() }
+    }
+
+    override fun onCleared() {
+        contactsObserver?.let { observer ->
+            try {
+                getApplication<Application>().contentResolver.unregisterContentObserver(observer)
+            } catch (_: Exception) {
+            }
+        }
+        contactsObserver = null
+        super.onCleared()
     }
 
     fun setShowFullIncomingScreen(show: Boolean) {

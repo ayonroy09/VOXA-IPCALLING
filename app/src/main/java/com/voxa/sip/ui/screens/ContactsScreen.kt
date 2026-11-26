@@ -5,7 +5,6 @@ import android.content.ContentUris
 import android.content.Intent
 import android.provider.ContactsContract
 import android.widget.Toast
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,18 +29,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material3.DockedSearchBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -66,10 +61,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.voxa.sip.data.model.Contact
-import com.voxa.sip.ui.components.AccountSelectionDialog
 import com.voxa.sip.ui.components.ContactAvatar
 import com.voxa.sip.ui.components.ContactItem
-import com.voxa.sip.ui.components.NumberPickerDialog
 import com.voxa.sip.ui.SipViewModel
 import com.voxa.sip.ui.screens.home.SearchBarRow
 import com.voxa.sip.ui.theme.LocalGlassMode
@@ -105,19 +98,24 @@ private fun EmptyState(message: String, icon: androidx.compose.ui.graphics.vecto
 fun ContactsScreen(
     vm: SipViewModel,
     onOpenDrawer: () -> Unit,
-    onNavigateToAccounts: () -> Unit = {}
+    onNavigateToAccounts: () -> Unit = {},
+    onOpenContactDetails: (Contact) -> Unit = {}
 ) {
     val context = LocalContext.current
     val groupedContacts by vm.groupedContacts.collectAsState()
+    val allContacts by vm.contacts.collectAsState()
     val searchQuery by vm.searchQuery.collectAsState()
-    val accounts by vm.accounts.collectAsState()
-    var activeContactForNumberPicker by remember { mutableStateOf<Contact?>(null) }
-    var searchActive by remember { mutableStateOf(false) }
+    var expandedContactId by remember { mutableStateOf<String?>(null) }
     var favoritesOnly by remember { mutableStateOf(false) }
-    var selectedContact by remember { mutableStateOf<Contact?>(null) }
+    var selectedContactId by remember { mutableStateOf<String?>(null) }
+
+    val resolvedSelectedContact = remember(selectedContactId, allContacts) {
+        selectedContactId?.let { id -> allContacts.find { it.id == id } }
+    }
 
     LaunchedEffect(favoritesOnly, searchQuery) {
-        selectedContact = null
+        selectedContactId = null
+        expandedContactId = null
     }
 
     // Filter main's grouped (already search-filtered) contacts down to
@@ -132,7 +130,6 @@ fun ContactsScreen(
             }
         }
     }
-
 
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
@@ -152,6 +149,28 @@ fun ContactsScreen(
         map
     }
     val alphabet = remember { ('A'..'Z').toList() }
+
+    val dialContact: (Contact) -> Unit = { contact ->
+        when {
+            contact.numbers.isEmpty() -> {
+                Toast.makeText(context, "No phone number saved", Toast.LENGTH_SHORT).show()
+            }
+            contact.numbers.size == 1 -> {
+                vm.makeCall(contact.numbers.first())
+            }
+            else -> {
+                expandedContactId = if (expandedContactId == contact.id) null else contact.id
+            }
+        }
+    }
+
+    val openDetails: (Contact) -> Unit = { contact ->
+        if (isWide) {
+            selectedContactId = contact.id
+        } else {
+            onOpenContactDetails(contact)
+        }
+    }
 
     // Shared contacts list + alphabet indexer pane, reused by both the single-column
     // and two-pane (landscape/tablet) layouts.
@@ -192,15 +211,7 @@ fun ContactsScreen(
                         ContactItem(
                             contact = contact,
                             onNumberClick = { vm.makeCall(it) },
-                            onContactClick = {
-                                if (isWide) {
-                                    selectedContact = contact
-                                } else if (contact.numbers.size > 1) {
-                                    activeContactForNumberPicker = contact
-                                } else {
-                                    contact.numbers.firstOrNull()?.let { vm.makeCall(it) }
-                                }
-                            },
+                            onContactClick = { openDetails(contact) },
                             onAvatarClick = {
                                 try {
                                     val intent = Intent(Intent.ACTION_VIEW)
@@ -210,8 +221,12 @@ fun ContactsScreen(
                                     Toast.makeText(context, "Cannot open contact", Toast.LENGTH_SHORT).show()
                                 }
                             },
-                            onToggleFavorite = { vm.toggleContactFavorite(it) },
-                            selected = isWide && selectedContact?.id == contact.id,
+                            onToggleFavorite = null,
+                            showNumbers = false,
+                            showFavoriteBadge = false,
+                            isExpanded = expandedContactId == contact.id,
+                            onDialClick = { dialContact(contact) },
+                            selected = isWide && selectedContactId == contact.id,
                             isGlass = isGlass
                         )
                     }
@@ -270,88 +285,80 @@ fun ContactsScreen(
             placeholder = "Search contacts..."
         )
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FavoriteFilterTab(
-                    label = "All",
-                    selected = !favoritesOnly,
-                    onClick = { favoritesOnly = false }
-                )
-                FavoriteFilterTab(
-                    label = "Favorites",
-                    selected = favoritesOnly,
-                    onClick = { favoritesOnly = true }
-                )
-            }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FavoriteFilterTab(
+                label = "All",
+                selected = !favoritesOnly,
+                onClick = { favoritesOnly = false }
+            )
+            FavoriteFilterTab(
+                label = "Favorites",
+                selected = favoritesOnly,
+                onClick = { favoritesOnly = true }
+            )
+        }
 
-            if (visibleEntries.isEmpty()) {
-                EmptyState(
-                    message = if (searchQuery.isNotBlank()) "No contacts matching \"$searchQuery\""
-                    else if (favoritesOnly) "No favorite contacts"
-                    else "No contacts found",
-                    icon = Icons.Default.Search
-                )
+        if (visibleEntries.isEmpty()) {
+            EmptyState(
+                message = if (searchQuery.isNotBlank()) "No contacts matching \"$searchQuery\""
+                else if (favoritesOnly) "No favorite contacts"
+                else "No contacts found",
+                icon = Icons.Default.Search
+            )
+        } else {
+            if (isWide) {
+                // Landscape / tablet: contacts list on the left, contact details on the right
+                Row(Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        contactListPane(Modifier.widthIn(max = 480.dp))
+                    }
+
+                    VerticalDivider(
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val sel = resolvedSelectedContact
+                        if (sel != null) {
+                            ContactDetailsPane(
+                                contact = sel,
+                                context = context,
+                                onCall = { vm.makeCall(it) },
+                                onToggleFavorite = { vm.toggleContactFavorite(it) }
+                            )
+                        } else {
+                            Text(
+                                text = "Select a contact to view details",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.outline,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 24.dp)
+                            )
+                        }
+                    }
+                }
             } else {
-                if (isWide) {
-                    // Landscape / tablet: contacts list on the left, contact details on the right
-                    Row(Modifier.fillMaxSize()) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            contactListPane(Modifier.widthIn(max = 480.dp))
-                        }
-
-                        VerticalDivider(
-                            thickness = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            val sel = selectedContact
-                            if (sel != null) {
-                                ContactDetailsPane(
-                                    contact = sel,
-                                    context = context,
-                                    onCall = { vm.makeCall(it) },
-                                    onToggleFavorite = { vm.toggleContactFavorite(it) }
-                                )
-                            } else {
-                                Text(
-                                    text = "Select a contact to view details",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.outline,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(horizontal = 24.dp)
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                        contactListPane(Modifier.fillMaxSize())
-                    }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                    contactListPane(Modifier.fillMaxSize())
                 }
             }
         }
-
-    activeContactForNumberPicker?.let { contact ->
-        NumberPickerDialog(
-            numbers = contact.numbers,
-            onPick = { number -> vm.makeCall(number) },
-            onDismiss = { activeContactForNumberPicker = null }
-        )
     }
 }
 
