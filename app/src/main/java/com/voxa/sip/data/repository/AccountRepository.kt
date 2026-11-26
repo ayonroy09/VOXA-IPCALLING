@@ -76,6 +76,7 @@ class AccountRepository(private val context: Context) {
     private val batteryNoticeShownKey = booleanPreferencesKey("battery_notice_shown")
     private val autoRecordKey = booleanPreferencesKey("auto_record_enabled")
     private val globalNoiseCancellationKey = booleanPreferencesKey("global_noise_cancellation")
+    private val proximityWakeLockKey = booleanPreferencesKey("proximity_wake_lock_enabled")
     private val globalEcEnabledKey = booleanPreferencesKey("global_ec_enabled")
     private val globalNsEnabledKey = booleanPreferencesKey("global_ns_enabled")
     private val globalAgcEnabledKey = booleanPreferencesKey("global_agc_enabled")
@@ -205,6 +206,7 @@ class AccountRepository(private val context: Context) {
     val lastDialedNumber: Flow<String?> = context.dataStore.data.map { it[lastDialedKey] }
     val deviceId: Flow<String?> = context.dataStore.data.map { it[deviceIdKey] }
     val autoRecordEnabled: Flow<Boolean> = context.dataStore.data.map { it[autoRecordKey] ?: false }
+    val proximityWakeLockEnabled: Flow<Boolean> = context.dataStore.data.map { it[proximityWakeLockKey] ?: true }
     val batteryNoticeShown: Flow<Boolean> = context.dataStore.data.map { it[batteryNoticeShownKey] ?: false }
     val globalNoiseCancellation: Flow<Boolean> = context.dataStore.data.map { prefs -> prefs[globalNoiseCancellationKey] ?: true }
     val globalEcEnabled: Flow<Boolean> = context.dataStore.data.map { prefs -> prefs[globalEcEnabledKey] ?: true }
@@ -276,6 +278,7 @@ class AccountRepository(private val context: Context) {
     suspend fun setDeviceId(id: String) = context.dataStore.edit { it[deviceIdKey] = id }
     suspend fun setBatteryNoticeShown(shown: Boolean) = context.dataStore.edit { it[batteryNoticeShownKey] = shown }
     suspend fun setAutoRecordEnabled(enabled: Boolean) = context.dataStore.edit { it[autoRecordKey] = enabled }
+    suspend fun setProximityWakeLockEnabled(enabled: Boolean) = context.dataStore.edit { it[proximityWakeLockKey] = enabled }
     suspend fun setGlobalNoiseCancellation(enabled: Boolean) = context.dataStore.edit { it[globalNoiseCancellationKey] = enabled }
     suspend fun setGlobalEcEnabled(enabled: Boolean) = context.dataStore.edit { it[globalEcEnabledKey] = enabled }
     suspend fun setGlobalNsEnabled(enabled: Boolean) = context.dataStore.edit { it[globalNsEnabledKey] = enabled }

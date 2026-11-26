@@ -99,6 +99,7 @@ class SipService : Service() {
     }
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    @Volatile private var proximityWakeLockEnabled = true
     private var deferForegroundJob: kotlinx.coroutines.Job? = null
     private lateinit var audioManager: AudioManager
     private lateinit var repo: AccountRepository
@@ -200,6 +201,14 @@ class SipService : Service() {
 
         // Zero-idle-drain policy: do NOT acquire a permanent CPU wake lock at idle startup.
         // Wake locks are acquired only in short bursts (keepalive/push wake) or during active calls.
+
+        // Proximity wake lock preference: toggle takes effect immediately, releasing any held lock.
+        scope.launch {
+            repo.proximityWakeLockEnabled.collect { enabled ->
+                proximityWakeLockEnabled = enabled
+                if (!enabled) wakeLockManager.releaseProximityWakeLock()
+            }
+        }
 
         // Register PhoneAccount with saved integration mode + active SIP account name
         // so Google Phone always labels Voxa properly instead of falling back to a SIM carrier name.
@@ -816,7 +825,9 @@ class SipService : Service() {
                             }
 
                             wakeLockManager.acquireWakeLock()
-                            wakeLockManager.acquireProximityWakeLock()
+                            if (proximityWakeLockEnabled) {
+                                wakeLockManager.acquireProximityWakeLock()
+                            }
                             lastWasConfirmed = true
                             if (callStartTime == 0L) {
                                 callStartTime = System.currentTimeMillis()
@@ -858,7 +869,9 @@ class SipService : Service() {
             audioRouter.routeAudioToDefault()
         }
         wakeLockManager.acquireWakeLock()
-        wakeLockManager.acquireProximityWakeLock()
+        if (proximityWakeLockEnabled) {
+            wakeLockManager.acquireProximityWakeLock()
+        }
         updateForegroundType(ForegroundServiceTypes.activeCallType(Build.VERSION.SDK_INT))
 
         if (!com.voxa.sip.AppState.isForeground && !session.isSystemDialerManaged) {

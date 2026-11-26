@@ -457,6 +457,9 @@ class SipViewModel(app: Application) : AndroidViewModel(app) {
     val globalNoiseCancellation: StateFlow<Boolean> = repo.globalNoiseCancellation
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
+    val proximityWakeLockEnabled: StateFlow<Boolean> = repo.proximityWakeLockEnabled
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
     val globalEcEnabled: StateFlow<Boolean> = repo.globalEcEnabled
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
     val globalNsEnabled: StateFlow<Boolean> = repo.globalNsEnabled
@@ -497,6 +500,8 @@ class SipViewModel(app: Application) : AndroidViewModel(app) {
     fun setBatteryNoticeShown(shown: Boolean) = viewModelScope.launch { repo.setBatteryNoticeShown(shown) }
     fun setAutoRecord(context: Context, enabled: Boolean) = viewModelScope.launch { repo.setAutoRecordEnabled(enabled) }
     fun setGlobalNoiseCancellation(context: Context, enabled: Boolean) = viewModelScope.launch { repo.setGlobalNoiseCancellation(enabled) }
+
+    fun setProximityWakeLock(enabled: Boolean) = viewModelScope.launch { repo.setProximityWakeLockEnabled(enabled) }
     fun setGlobalEcEnabled(context: Context, enabled: Boolean) = viewModelScope.launch {
         repo.setGlobalEcEnabled(enabled)
         reapplyGlobalAudioSettings()

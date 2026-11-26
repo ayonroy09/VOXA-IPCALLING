@@ -1,4 +1,4 @@
-# Voxa — Encrypted Native SIP Softphone for Android (v4.2.0)
+# Voxa — Encrypted Native SIP Softphone for Android (v4.2.1)
 
 Voxa is a privacy-first, battery-optimized SIP/VoIP softphone for Android built with **Kotlin**, **Jetpack Compose (Material 3 Expressive)**, **Android Telecom**, and **PJSIP 2.5**. It supports multiple SIP providers, TLS-secured registration, SDES-SRTP encrypted calls, Google Push (FCM)-style keep-alive via `SipPushManager`, and a fully native Material 3 Expressive interface — no webviews, no ads, no telemetry.
 
@@ -9,7 +9,7 @@ Voxa is a privacy-first, battery-optimized SIP/VoIP softphone for Android built 
 ### Calls & Audio
 - **Native PJSIP 2.5 engine** (`libpjsua2.so`, arm64) with a dedicated `PjsipThread`; every native call is serialized under `SipEngine.pjsipLock` to prevent native races.
 - **Codecs:** PCMU, PCMA, Opus, G.722, G.729, GSM and more (selectable in `AudioCodecScreen`, per-account priority).
-- **Audio routing:** earpiece / speakerphone / Bluetooth (`SipAudioRouter`), proximity handling, and audio-focus management that never fights the system dialer when both are active.
+- **Audio routing:** earpiece / speakerphone / Bluetooth (`SipAudioRouter`), proximity handling (user-configurable on/off in Settings — screen sleeps against your ear during calls), and audio-focus management that never fights the system dialer when both are active.
 - **Call recording** (`RecordingManager` + `RecordingsScreen`): one-tap recording during a call, stored locally, playable from the Recordings screen.
 - **Call log** with a hard 500-entry cap (`CallLogRepository`) so the database never grows unbounded.
 - **Contacts** — redesigned tab with avatar rows, one-tap dial and inline expansion for multi-number contacts; a dedicated Contact Details screen with labeled numbers, copy/dialpad/SMS actions, auto-detected third-party calling apps (WhatsApp, Telegram, Google Meet), system Contacts editor integration and confirmed in-app deletion. Instant sync: newly added or edited device contacts appear right away (live provider observer + sync on app resume). SMS quick actions in Contact Details and the call-history menus.
@@ -97,6 +97,7 @@ Releases are produced by `.github/workflows/release.yml` (manual `workflow_dispa
 
 | Version | Highlights |
 |---|---|
+| **4.2.1** | **Proximity Sensor setting** — new on/off toggle in Settings with a plain-English explanation of what it does (turns the screen off against your ear and back on when you move the phone away); when off, Voxa never touches the proximity wake lock, fixing screens going dark or phantom touches for some devices. |
 | **4.2.0** | **Redesigned Contacts tab** (avatar rows, one-tap dial, inline multi-number expansion), **new Contact Details screen** (photo, labeled numbers, copy/dialpad/SMS, auto-detected WhatsApp/Telegram/Meet apps, system editor, confirmed in-app delete), **instant contact sync** (live provider observer + foreground resume), **SMS quick actions** in call-history menus, **SIM-call proximity fix**, **fewer launch permission prompts**, and a **live dialer preview** in Dialpad Style settings. Contacts redesign inspired by [IPDial](https://github.com/nazimunaeem/IPDial) (v1.2.2→v2.0.0) — thank you [@nazimunaeem](https://github.com/nazimunaeem) for open-sourcing it. |
 | **4.1.0** | Google Dialer integration becomes **opt-in and experimental** (Direct Mode is the new default); UI warnings and plain-English descriptions for every integration mode |
 | 4.0.7 | Capture-source ladder: restart the in-app recorder on digital silence |

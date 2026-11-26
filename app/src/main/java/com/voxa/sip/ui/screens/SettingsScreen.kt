@@ -749,6 +749,16 @@ fun SettingsScreen(
 
             item { SettingsSection("Recording") }
             item {
+                val proximityEnabled by vm.proximityWakeLockEnabled.collectAsState()
+                SettingsRow(
+                    icon = Icons.Default.SensorsOff,
+                    title = "Proximity Sensor",
+                    subtitle = "Turns the screen off when the phone is against your ear during a call, and back on when you move it away. Turn off if your screen keeps going dark or your ear taps buttons.",
+                    trailing = { Switch(checked = proximityEnabled, onCheckedChange = { vm.setProximityWakeLock(it) }) },
+                    onClick = { vm.setProximityWakeLock(!proximityEnabled) }
+                )
+            }
+            item {
                 val autoRecordEnabled by vm.autoRecordEnabled.collectAsState()
                 SettingsRow(
                     icon = Icons.Default.RadioButtonChecked,
