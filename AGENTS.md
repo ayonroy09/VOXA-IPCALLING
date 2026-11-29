@@ -2,7 +2,7 @@
 
 ## Project Snapshot
 - **App:** Voxa (`com.voxa.sip`), `versionCode 401`, `versionName "4.0.1"`
-- **Stack:** Kotlin `2.3.10`, KSP `2.3.6`, AGP `9.1.1`, Gradle `9.9.1`, `compileSdk 36`, `targetSdk 35`, `minSdk 26`, Jetpack Compose (Material 3 Expressive), Room v3 (explicit migrations), DataStore Preferences, PJSIP `2.5.0` (`app/libs/pjsua2-classes.jar` + `app/src/main/jniLibs/arm64-v8a/libpjsua2.so`).
+- **Stack:** Kotlin `2.3.10`, KSP `2.3.6`, AGP `9.1.1`, Gradle `9.9.1`, `compileSdk 36`, `targetSdk 35`, `minSdk 26`, Jetpack Compose (Material 3 Expressive), Room v3 (explicit migrations), DataStore Preferences, PJSIP `2.18.0` (`app/libs/pjsua2-classes.jar` + `app/src/main/jniLibs/arm64-v8a/{libpjsua2.so,libc++_shared.so}`; static OpenSSL 3.3.2, libopus, WebRTC AEC built in).
 - **Deep Architecture Reference:** Read `HANDOFF.md` for current status and `APP_UNDERSTANDING.md` for historical PJSIP/device debugging context when touching low-level audio or SIP internals.
 
 ## Build, Test & Verification (Windows Host)
@@ -18,11 +18,11 @@ $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
 
 ## Non-Negotiable Technical Invariants
 
-### 1. PJSIP 2.5 Native Safety (SIGABRT Prevention)
-- **NEVER call `call.getMedTransportInfo()`** anywhere — it triggers a fatal native `SIGABRT` (`pj_sockaddr_get_addr` assertion) in this PJSIP 2.5 build.
+### 1. PJSIP 2.18 Native Safety (SIGABRT Prevention)
+- **NEVER call `call.getMedTransportInfo()`** anywhere — it triggered a fatal native `SIGABRT` (`pj_sockaddr_get_addr` assertion) on PJSIP 2.5; keep avoiding it on 2.18.
 - **Serialize all native pjsua2 calls under `SipEngine.pjsipLock`** (both app API calls on `PjsipThread` and callbacks in `SipAccountDelegate` / `SipCallDelegate` / `SipAudioController`). Unserialized access causes `pj_mutex_unlock` `SIGABRT`.
 - **TLS CA Bundle:** Use `tlsConfig.caListFile` (`setCaListFile`) with `TlsCaHelper.ensureSystemCaBundle(context)`. NEVER call `setCaListPath` (not supported on Android PEM bundles here).
-- **SRTP Config:** Configure via `mediaConfig.srtpUse` and `mediaConfig.srtpSecureSignaling` (no `SrtpOpt` in PJSIP 2.5). Parse live TLS+SRTP state from `call.dump(true, " ")` under `pjsipLock` via `CallEncryptionHelper.inspectCallDump(...)`.
+- **SRTP Config:** Configure via `mediaConfig.srtpUse` and `mediaConfig.srtpSecureSignaling`. Parse live TLS+SRTP state from `call.dump(true, " ")` under `pjsipLock` via `CallEncryptionHelper.inspectCallDump(...)`.
 - **Mandatory SRTP:** Fail closed in `SipCallDelegate.onCallMediaStateLocked` when `CallEncryptionHelper.isMandatoryEncryptionViolated(...)` is true.
 - **Hangup Propagation:** Remove from `callMap` on disconnect and keep the 3-second teardown watchdog in `SipEngine.hangupCallOnThread()`.
 

@@ -253,7 +253,7 @@ class SipCallDelegate(
 
     private fun safeStatusCode(ci: org.pjsip.pjsua2.CallInfo): Int {
         return try {
-            ci.lastStatusCode?.swigValue() ?: 0
+            ci.lastStatusCode ?: 0
         } catch (e: Throwable) {
             0
         }

@@ -104,5 +104,5 @@
 - **Device Testing & Logcat Verification:** Verify live battery drain (`adb shell dumpsys batterystats com.voxa.sip`) and confirm Google Phone label + notification icon on the user's physical Android phone.
 - **Remaining UI Polish:** Audit `ContactsScreen`, `AccountsScreen`, `RecordingsScreen`, `AudioCodecScreen`, and `CallIntegrationSettingsScreen` on small/tall screens for any minor padding or M3 Expressive consistency improvements.
 - **Compiler Warnings Cleanup:** Clean up minor Kotlin warnings in `AccountRepository.kt` (lines 412–420 redundant Elvis) and `SipEngine.kt` (redundant `.toInt()` / `.toLong()` conversions on SWIG types).
-- **Release Signing & Verification:** Run `:app:assembleRelease` once a release keystore is configured to verify R8/ProGuard rules against PJSIP 2.5, Room, Gson, and Compose.
+- **Release Signing & Verification:** Run `:app:assembleRelease` once a release keystore is configured to verify R8/ProGuard rules against PJSIP 2.18, Room, Gson, and Compose.
 - **UpdateChecker Repo URL:** Update `app/src/main/java/com/voxa/sip/util/UpdateChecker.kt` once the user creates their GitHub repository.

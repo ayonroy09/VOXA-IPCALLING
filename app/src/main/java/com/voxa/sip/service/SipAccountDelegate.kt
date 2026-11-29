@@ -41,7 +41,7 @@ class SipAccountDelegate(
                 }
 
                 val statusCode = try {
-                    ai.regStatus?.swigValue() ?: 0
+                    ai.regStatus ?: 0
                 } catch (e: Throwable) {
                     0
                 }

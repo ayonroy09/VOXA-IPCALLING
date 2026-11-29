@@ -1,13 +1,13 @@
-# Voxa — Encrypted Native SIP Softphone for Android (v4.2.2)
+# Voxa — Encrypted Native SIP Softphone for Android (v4.3.0)
 
-Voxa is a privacy-first, battery-optimized SIP/VoIP softphone for Android built with **Kotlin**, **Jetpack Compose (Material 3 Expressive)**, **Android Telecom**, and **PJSIP 2.5**. It supports multiple SIP providers, TLS-secured registration, SDES-SRTP encrypted calls, Google Push (FCM)-style keep-alive via `SipPushManager`, and a fully native Material 3 Expressive interface — no webviews, no ads, no telemetry.
+Voxa is a privacy-first, battery-optimized SIP/VoIP softphone for Android built with **Kotlin**, **Jetpack Compose (Material 3 Expressive)**, **Android Telecom**, and **PJSIP 2.18**. It supports multiple SIP providers, TLS-secured registration, SDES-SRTP encrypted calls, Google Push (FCM)-style keep-alive via `SipPushManager`, and a fully native Material 3 Expressive interface — no webviews, no ads, no telemetry.
 
 ---
 
 ## ✨ Features
 
 ### Calls & Audio
-- **Native PJSIP 2.5 engine** (`libpjsua2.so`, arm64) with a dedicated `PjsipThread`; every native call is serialized under `SipEngine.pjsipLock` to prevent native races.
+- **Native PJSIP 2.18 engine** (`libpjsua2.so`, arm64, with OpenSSL 3.3.2, Opus and WebRTC AEC) with a dedicated `PjsipThread`; every native call is serialized under `SipEngine.pjsipLock` to prevent native races.
 - **Codecs:** PCMU, PCMA, Opus, G.722, G.729, GSM and more (selectable in `AudioCodecScreen`, per-account priority).
 - **Audio routing:** earpiece / speakerphone / Bluetooth (`SipAudioRouter`), proximity handling (user-configurable on/off in Settings — screen sleeps against your ear during calls), and audio-focus management that never fights the system dialer when both are active.
 - **Call recording** (`RecordingManager` + `RecordingsScreen`): one-tap recording during a call, stored locally, playable from the Recordings screen.
@@ -97,6 +97,7 @@ Releases are produced by `.github/workflows/release.yml` (manual `workflow_dispa
 
 | Version | Highlights |
 |---|---|
+| **4.3.0** | **PJSIP engine upgraded 2.5 → 2.18** — the SIP/media engine was rebuilt from current sources: real **TLS** (statically linked OpenSSL 3.3.2 — the old 2.5 build shipped with *no* TLS backend, so TLS accounts could never actually negotiate), the **Opus** codec (already selectable in Voxa's UI; it could never exist in the old binary — it is now genuinely offered in the SDP, with priority 260), and the modern **WebRTC acoustic echo canceller** compiled in. Codecs are unchanged in the UI; the upgrade is transparent except that TLS and Opus now really work. The 2.5 invariants (no `getMedTransportInfo()`, everything under `pjsipLock`, `caListFile` only) are preserved. |
 | **4.2.2** | **Echo / double-voice fix for the far end.** Three separate causes removed: (1) once any call had marked the microphone path "broken", *every* later call ran Voxa's recorder-based fallback **alongside** the real microphone, so the other side heard the same voice twice — the fallback is now only engaged after that call actually reads silence, and it is the **only** microphone source while it runs (detached device capture in `bridgeInAppCaptureLocked`, guarded in `rebridgeLocked` and `onCallMediaState` by `CaptureSourcePolicy.mayTransmitDeviceCapture`); (2) `AudDevManager.setEcOptions(0, 0)` was still called at two places, which switches Android's platform acoustic echo canceller off through pjmedia's device-EC branch — both calls removed so the OS keeps cancelling echo on speaker calls; (3) a stale "capture broken" verdict is now forgotten as soon as a probe proves the microphone delivers real audio. Also: calls placed **from Google Phone** now start the mic-typed foreground service before the call session exists, closing the window where Android hands PJSIP's `AudioRecord` silence for the whole call (we hear them, they hear nothing). |
 | **4.2.1** | **Proximity Sensor setting** — new on/off toggle in Settings with a plain-English explanation of what it does (turns the screen off against your ear and back on when you move the phone away); when off, Voxa never touches the proximity wake lock, fixing screens going dark or phantom touches for some devices. |
 | **4.2.0** | **Redesigned Contacts tab** (avatar rows, one-tap dial, inline multi-number expansion), **new Contact Details screen** (photo, labeled numbers, copy/dialpad/SMS, auto-detected WhatsApp/Telegram/Meet apps, system editor, confirmed in-app delete), **instant contact sync** (live provider observer + foreground resume), **SMS quick actions** in call-history menus, **SIM-call proximity fix**, **fewer launch permission prompts**, and a **live dialer preview** in Dialpad Style settings. Contacts redesign inspired by [IPDial](https://github.com/nazimunaeem/IPDial) (v1.2.2→v2.0.0) — thank you [@nazimunaeem](https://github.com/nazimunaeem) for open-sourcing it. |

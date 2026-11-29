@@ -15,7 +15,7 @@ data class CallEncryptionInfo(
 )
 
 data class SrtpEngineParams(
-    val srtpUse: pjmedia_srtp_use,
+    val srtpUse: Int,
     val srtpSecureSignaling: Int
 )
 

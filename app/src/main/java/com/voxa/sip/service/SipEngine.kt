@@ -1334,7 +1334,7 @@ object SipEngine {
         val enabled = account.enabledCodecs.ifEmpty { DEFAULT_ENABLED_CODECS }
 
         try {
-            val codecs = ep.codecEnum()
+            val codecs = ep.codecEnum2()
             log("Configuring codecs. Preferred: $targetCodecId, enabled: ${enabled.joinToString { it.toCodecId() }}")
 
             // Linphone-style multi-codec offering: we ENABLE several codecs and order
@@ -1415,7 +1415,7 @@ object SipEngine {
             synchronized(pjsipLock) {
                 try {
                     val adm = endpoint?.audDevManager() ?: return@runOnPjsipThread
-                    val devs = adm.enumDev()
+                    val devs = adm.enumDev2()
                     val names = (0 until devs.size).map { i ->
                         val info = try { devs.get(i) } catch (_: Throwable) { null }
                         "${i}:${info?.name}"
@@ -1462,7 +1462,7 @@ object SipEngine {
                     val captureMedia = adm.captureDevMedia
                     val devIndex = adm.captureDev
                     val devName = try {
-                        adm.enumDev().get(devIndex)?.name ?: ""
+                        adm.enumDev2().get(devIndex)?.name ?: ""
                     } catch (_: Throwable) {
                         ""
                     }
@@ -1500,7 +1500,7 @@ object SipEngine {
                     val current = adm.captureDev
                     var target = -1
                     if (alternateCaptureDevice) {
-                        val devs = adm.enumDev()
+                        val devs = adm.enumDev2()
                         for (i in 0 until devs.size) {
                             val info = try { devs.get(i) } catch (_: Throwable) { null } ?: continue
                             if (info.inputCount > 0 && i != current) {
@@ -1510,7 +1510,7 @@ object SipEngine {
                         }
                     }
                     val name = if (target >= 0) {
-                        try { adm.enumDev().get(target).name } catch (_: Throwable) { "#$target" }
+                        try { adm.enumDev2().get(target).name } catch (_: Throwable) { "#$target" }
                     } else {
                         "auto"
                     }
@@ -1780,7 +1780,7 @@ object SipEngine {
         registerCurrentThreadEx()
         return synchronized(pjsipLock) {
             try {
-                val codecs = ep.codecEnum()
+                val codecs = ep.codecEnum2()
                 val result = mutableListOf<com.voxa.sip.data.model.CodecInfo>()
                 for (i in 0 until codecs.size) {
                     val codec = codecs.get(i)
