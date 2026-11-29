@@ -14,7 +14,7 @@ $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon
 ```
 - **Heap:** `gradle.properties` sets `org.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=1024m`. Do not lower it (512 MiB causes GC thrash during `:app:mergeExtDexDebug`).
-- **Definition of Done:** Never mark code edits complete until `:app:testDebugUnitTest` (currently 30/30 passing) AND `:app:assembleDebug` exit `0`. When asked for an APK deliverable, copy `app\build\outputs\apk\debug\app-debug.apk` to `C:\Users\Roy\Desktop\Voxa-v4.0.1.apk`.
+- **Definition of Done:** Never mark code edits complete until `:app:testDebugUnitTest` (currently 38/38 passing) AND `:app:assembleDebug` exit `0`. When asked for an APK deliverable, copy `app\build\outputs\apk\debug\app-debug.apk` to `C:\Users\Roy\Desktop\Voxa-v4.0.1.apk`.
 
 ## Non-Negotiable Technical Invariants
 
