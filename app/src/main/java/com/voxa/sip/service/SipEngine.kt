@@ -1,5 +1,6 @@
 package com.voxa.sip.service
 
+import com.voxa.sip.BuildConfig
 import android.content.Context
 import android.media.AudioManager
 import android.net.ConnectivityManager
@@ -531,7 +532,7 @@ object SipEngine {
                             jbMax = 400
                         }
                         uaConfig.apply {
-                            userAgent = "Voxa/4.0 (Android)"
+                            userAgent = "Voxa/${BuildConfig.VERSION_NAME} (Android)"
                             maxCalls = 4
                             stunIgnoreFailure = true
 

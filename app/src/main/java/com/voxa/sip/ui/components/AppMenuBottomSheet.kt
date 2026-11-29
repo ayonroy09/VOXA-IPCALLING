@@ -298,7 +298,7 @@ fun AppMenuBottomSheet(
                 Column {
                     MenuRowItem(
                         icon = Icons.Default.AutoAwesome,
-                        title = "Voxa 4.0 Features",
+                        title = "Voxa 4.3 Features",
                         subtitle = "See everything Voxa can do in simple terms",
                         onClick = {
                             onDismissRequest()

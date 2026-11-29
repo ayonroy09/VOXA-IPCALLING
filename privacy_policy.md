@@ -1,6 +1,6 @@
 # VOXA Privacy Policy
 
-**Last updated: November 2026 — applies to Voxa 4.0 and later**
+**Last updated: November 2026 — applies to Voxa 4.3 and later**
 
 ## Summary
 
@@ -57,4 +57,4 @@ SIP secrets are encrypted on-device using Android Keystore (AES-256-GCM). Encryp
 
 ## Changes to This Policy
 
-This policy was rewritten for Voxa 4.0. If data practices change in a future version, the revised date above will reflect when the policy was last updated.
+This policy was rewritten for Voxa 4.0 and applies to Voxa 4.3. If data practices change in a future version, the revised date above will reflect when the policy was last updated.

@@ -76,7 +76,7 @@ fun AboutScreen(
             }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Voxa 4.0", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+                Text("Voxa 4.3", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
                 Text(
                     text = "Version $currentVersion • Clear, Private Internet Calling",
                     style = MaterialTheme.typography.bodyMedium,
@@ -105,13 +105,14 @@ fun AboutScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("What's new in 4.0", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("What's new in 4.3", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
-                        "• Fresh Material 3 look inspired by Google Phone\n" +
-                        "• Fixed: Google Phone calling status now updates the moment you enable it\n" +
-                        "• Reliability: microphone foreground-service type enforced on Android 14+\n" +
-                        "• Incoming-call Telecom fail-safe and one-way-audio watchdog\n" +
-                        "• Updated privacy policy and in-app documentation",
+                        "• New engine: SIP core upgraded to PJSIP 2.18\n" +
+                        "• TLS now really works: OpenSSL 3.3.2 built in (the old engine had no TLS backend)\n" +
+                        "• Opus wideband codec now actually included and offered first\n" +
+                        "• Fixed: the far end could hear a doubled voice or echo on some calls\n" +
+                        "• Fixed: outgoing calls placed from Google Phone could stay silent at your end's microphone\n" +
+                        "• Contacts: redesigned list, details screen, instant sync, SMS quick actions",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
