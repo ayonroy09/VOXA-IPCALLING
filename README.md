@@ -1,4 +1,4 @@
-# Voxa — Encrypted Native SIP Softphone for Android (v4.2.1)
+# Voxa — Encrypted Native SIP Softphone for Android (v4.2.2)
 
 Voxa is a privacy-first, battery-optimized SIP/VoIP softphone for Android built with **Kotlin**, **Jetpack Compose (Material 3 Expressive)**, **Android Telecom**, and **PJSIP 2.5**. It supports multiple SIP providers, TLS-secured registration, SDES-SRTP encrypted calls, Google Push (FCM)-style keep-alive via `SipPushManager`, and a fully native Material 3 Expressive interface — no webviews, no ads, no telemetry.
 
@@ -63,7 +63,7 @@ On some Pixel 6 (Android 12+) devices the microphone returns **pure digital sile
 Voxa v4.0.4–v4.0.7 layered every possible app-side mitigation, all automatic and always on:
 
 1. **In-app capture bridge** (`InAppCaptureBridge`, v4.0.4): if the far end stops receiving audio, Voxa records through its own `AudioRecord` and feeds the samples directly into the call, bypassing the broken system routing.
-2. **Instant capture at connect** (v4.0.5): once a phone is known to have the problem, in-app capture starts the moment a call connects — the far end hears you from the first second, with no waiting period.
+2. **Capture at connect, per call** (v4.0.5, corrected in v4.2.2): when the mic on this call is proven dead, in-app capture engages without a further restart — but it is never started from a *remembered* verdict any more, and while it runs it is the only microphone source feeding the call (the device capture is detached), so the far end never hears two copies of the same voice.
 3. **Faint-signal escalation** (v4.0.6): a noise-floor-only capture (levels 0–5 with nothing transmitted) is treated as a broken mic, not a working one, so the fallback engages immediately.
 4. **Recorder restart on digital silence** (v4.0.7): if the recorder reads pure zeros, the capture source is torn down and restarted through the capture-source ladder (`CaptureSourcePolicy` / `MicHealthPolicy`), which rotates through all available mic sources.
 
@@ -97,6 +97,7 @@ Releases are produced by `.github/workflows/release.yml` (manual `workflow_dispa
 
 | Version | Highlights |
 |---|---|
+| **4.2.2** | **Echo / double-voice fix for the far end.** Three separate causes removed: (1) once any call had marked the microphone path "broken", *every* later call ran Voxa's recorder-based fallback **alongside** the real microphone, so the other side heard the same voice twice — the fallback is now only engaged after that call actually reads silence, and it is the **only** microphone source while it runs (detached device capture in `bridgeInAppCaptureLocked`, guarded in `rebridgeLocked` and `onCallMediaState` by `CaptureSourcePolicy.mayTransmitDeviceCapture`); (2) `AudDevManager.setEcOptions(0, 0)` was still called at two places, which switches Android's platform acoustic echo canceller off through pjmedia's device-EC branch — both calls removed so the OS keeps cancelling echo on speaker calls; (3) a stale "capture broken" verdict is now forgotten as soon as a probe proves the microphone delivers real audio. Also: calls placed **from Google Phone** now start the mic-typed foreground service before the call session exists, closing the window where Android hands PJSIP's `AudioRecord` silence for the whole call (we hear them, they hear nothing). |
 | **4.2.1** | **Proximity Sensor setting** — new on/off toggle in Settings with a plain-English explanation of what it does (turns the screen off against your ear and back on when you move the phone away); when off, Voxa never touches the proximity wake lock, fixing screens going dark or phantom touches for some devices. |
 | **4.2.0** | **Redesigned Contacts tab** (avatar rows, one-tap dial, inline multi-number expansion), **new Contact Details screen** (photo, labeled numbers, copy/dialpad/SMS, auto-detected WhatsApp/Telegram/Meet apps, system editor, confirmed in-app delete), **instant contact sync** (live provider observer + foreground resume), **SMS quick actions** in call-history menus, **SIM-call proximity fix**, **fewer launch permission prompts**, and a **live dialer preview** in Dialpad Style settings. Contacts redesign inspired by [IPDial](https://github.com/nazimunaeem/IPDial) (v1.2.2→v2.0.0) — thank you [@nazimunaeem](https://github.com/nazimunaeem) for open-sourcing it. |
 | **4.1.0** | Google Dialer integration becomes **opt-in and experimental** (Direct Mode is the new default); UI warnings and plain-English descriptions for every integration mode |

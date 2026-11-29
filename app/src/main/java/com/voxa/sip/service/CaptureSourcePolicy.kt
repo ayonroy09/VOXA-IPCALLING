@@ -19,6 +19,16 @@ object CaptureSourcePolicy {
 
     enum class Action { KEEP, RESTART_NEXT_SOURCE, EXHAUSTED }
 
+    /**
+     * Whether the PJSIP device capture may be transmitted into the call media.
+     *
+     * Exactly one microphone source may feed a call. When the in-app fallback playlist
+     * is transmitting, the device capture must stay detached: two copies of the same
+     * voice, offset by the playlist's buffering latency, arrive at the far end as a
+     * doubled voice or an echo.
+     */
+    fun mayTransmitDeviceCapture(inAppCaptureActive: Boolean): Boolean = !inAppCaptureActive
+
     data class Decision(val action: Action, val nextSourceIndex: Int, val reason: String)
 
     /**

@@ -903,7 +903,13 @@ class SipService : Service() {
      */
     private fun prepareCallAudioPath() {
         try {
-            startServiceForeground()
+            // A call is being placed or answered right now. For outgoing calls started
+            // from Google Phone there is no call session yet at this point, so deriving
+            // the type from the session would start the service as an idle (no
+            // microphone) service: PJSIP opens its AudioRecord under that type and
+            // Android then hands the whole call silence — we hear them, they hear
+            // nothing. Claim the active-call type up front instead.
+            startServiceForeground(assumeActiveCall = true)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 updateForegroundType(ForegroundServiceTypes.activeCallType(Build.VERSION.SDK_INT))
             }
@@ -916,11 +922,13 @@ class SipService : Service() {
         }
     }
 
-    private fun startServiceForeground() {
+    private fun startServiceForeground(assumeActiveCall: Boolean = false) {
         try {
             val notification = buildServiceNotification(this)
             val initialType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val hasActiveCall = SipEngine.callSession.value?.state != null && SipEngine.callSession.value?.state != CallState.DISCONNECTED
+                val session = SipEngine.callSession.value
+                val hasActiveCall = assumeActiveCall ||
+                    (session != null && session.state != CallState.DISCONNECTED)
                 if (hasActiveCall) {
                     ForegroundServiceTypes.activeCallType(Build.VERSION.SDK_INT)
                 } else {

@@ -156,7 +156,23 @@ class SipCallDelegate(
                 return@probeCallAudioLevels
             }
             if (levels == null) return@probeCallAudioLevels
-            if (levels.outgoingLevel > 0L || levels.captureLevel >= MicHealthPolicy.CAPTURE_ALIVE_MIN) {
+            val captureAlive = levels.captureLevel >= MicHealthPolicy.CAPTURE_ALIVE_MIN
+            if (captureAlive && SipEngine.isInAppCaptureActive) {
+                // The device microphone is delivering real audio while the in-app
+                // fallback feeds the call. Hand the mic back so the far end hears ONE
+                // source, and forget the persisted verdict that engaged the fallback.
+                log(
+                    "MIC HEALTH: device capture is live (capture=${levels.captureLevel}) — " +
+                        "releasing in-app fallback, far end will hear a single source",
+                    false
+                )
+                micProvenAlive = true
+                micSilentSamples = 0
+                SipEngine.stopInAppCaptureFallback()
+                SipEngine.clearDeviceCaptureBrokenFlag()
+                return@probeCallAudioLevels
+            }
+            if (levels.outgoingLevel > 0L || captureAlive) {
                 micProvenAlive = true
                 if (micSilentSamples > 0) {
                     log(
@@ -566,12 +582,15 @@ class SipCallDelegate(
 
                 if (newState == CallState.CONFIRMED) {
                     log("ONCALLSTATE: Call confirmed, ensuring audio path is active", false)
+                    // The in-app capture fallback used to start here whenever a previous
+                    // call had marked the device capture as broken. That verdict is
+                    // persisted, so a single bad call put EVERY later call into the
+                    // fallback: the far end then heard the device capture and the
+                    // fallback playlist together — a doubled voice / echo. The verdict
+                    // is re-earned per call now: only the repair ladder (a probe that
+                    // really reads digital silence on this call) starts the fallback.
                     if (SipEngine.deviceCaptureKnownBroken) {
-                        // A previous call proved the device capture path stays dead on
-                        // this phone: feed the call from Voxa's own recorder from the
-                        // first moment so the far end hears the user immediately.
-                        log("MIC: device capture known broken — starting in-app capture at connect", true)
-                        startInAppCapture(currentCallId)
+                        log("MIC: stale 'capture broken' verdict — ignoring until this call proves silence", false)
                     }
                     // A recording armed during dialing starts now that the call is
                     // received: promote pending state to active recording if recorder exists.
@@ -813,8 +832,12 @@ class SipCallDelegate(
                         // CRITICAL FIX: Ensure bidirectional audio path
                         // 1. Remote audio (RX) -> local speaker
                         playbackMedia?.let { aud.startTransmit(it) }
-                        // 2. Local mic (TX) -> remote
-                        captureMedia?.let { it.startTransmit(aud) }
+                        // 2. Local mic (TX) -> remote, unless Voxa's own recorder
+                        //    playlist is already feeding the far end: two live mic feeds
+                        //    make the other side hear a doubled voice / echo.
+                        if (CaptureSourcePolicy.mayTransmitDeviceCapture(SipEngine.isInAppCaptureActive)) {
+                            captureMedia?.let { it.startTransmit(aud) }
+                        }
 
                         // Recording: both directions
                         SipEngine.recorder?.let { recorder ->

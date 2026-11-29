@@ -48,4 +48,10 @@ class CaptureSourcePolicyTest {
         val d = CaptureSourcePolicy.decide(sourceIndex = 99, consecutiveSilent = 0)
         assertEquals(CaptureSourcePolicy.Action.EXHAUSTED, d.action)
     }
+
+    @Test
+    fun `device capture may transmit only while in-app fallback is silent`() {
+        assertTrue(CaptureSourcePolicy.mayTransmitDeviceCapture(inAppCaptureActive = false))
+        assertTrue(!CaptureSourcePolicy.mayTransmitDeviceCapture(inAppCaptureActive = true))
+    }
 }

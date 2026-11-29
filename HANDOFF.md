@@ -1,8 +1,31 @@
-# Voxa v4.0.1 — Agent Handoff Summary
+# Voxa v4.2.2 — Agent Handoff Summary
 
-**Last Verified Build:** `BUILD SUCCESSFUL` (`:app:testDebugUnitTest :app:assembleDebug`) — **30/30 unit tests passing**
+**Last Verified Build:** see the release for v4.2.2 (`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease`)
 **Compiled APK:** `app/build/outputs/apk/release/app-release.apk` (`:app:assembleRelease`)
-**Package / Version:** `com.voxa.sip` — `versionCode 401`, `versionName "4.0.1"`
+**Package / Version:** `com.voxa.sip` — `versionCode 422`, `versionName "4.2.2"`
+
+---
+
+## Session: Far-end echo / double voice (2026-11-29)
+
+- **Only one microphone source per call.** `bridgeInAppCaptureLocked()` now detaches the device
+  capture (`captureMedia.stopTransmit(aud)`) before bridging the fallback playlist, and both
+  re-bridge paths (`rebridgeLocked`, `SipCallDelegate.onCallMediaState`) consult
+  `CaptureSourcePolicy.mayTransmitDeviceCapture()`. Two live feeds were the "double voice".
+- **No fallback from stale state.** `SipCallDelegate` no longer starts the in-app fallback at
+  CONFIRMED from the persisted `deviceCaptureKnownBroken` verdict; only the repair ladder starts
+  it, after a probe reads real silence on that call. A probe that shows a live device capture
+  calls `SipEngine.stopInAppCaptureFallback()` + `clearDeviceCaptureBrokenFlag()`.
+- **Platform AEC left alone.** The two surviving `adm.setEcOptions(0, 0)` calls are gone; as this
+  file already recorded, tail 0 takes pjmedia's device-EC branch and switches Android's echo
+  canceller off.
+- **Managed outgoing calls.** `SipService.startServiceForeground(assumeActiveCall = true)` from
+  `prepareCallAudioPath()`: calls placed from Google Phone are handed over before a call session
+  exists, so the service used to come up with an idle (no-microphone) type and PJSIP's
+  `AudioRecord` stayed silent for the whole call.
+- **Still open:** no Android device/emulator here, so far-end echo and the managed outgoing path
+  still need one real call each. Look for `IN-APP CAPTURE: ... device capture detached`,
+  `MIC HEALTH: device capture is live` and `MIC PROBE` lines.
 
 ---
 

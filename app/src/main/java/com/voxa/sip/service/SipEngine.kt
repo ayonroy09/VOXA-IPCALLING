@@ -559,14 +559,14 @@ object SipEngine {
                     log("#$callId: PJSIP started successfully")
 
                     try {
-                        val adm = ep.audDevManager()
                         // BATTERY FIX: Do NOT call setCaptureDev(-1)/setPlaybackDev(-1) at idle
                         // startup — opening the audio HAL at init keeps AudioRecord/DSP running
                         // even when no call is active. forceAudioDevicesForCall() opens it on demand,
                         // and medConfig.sndAutoCloseTime = 1 closes it 1s after every call ends.
-                        try {
-                            adm.setEcOptions(0, 0)
-                        } catch (_: Throwable) {}
+                        // Echo cancellation stays with the platform: PJSIP's software EC is off
+                        // via medConfig, and setEcOptions(0, 0) must never be called here — it
+                        // switches Android's AcousticEchoCanceler off and the far end hears echo.
+                        ep.audDevManager()
                     } catch (e: Exception) {
                         log("Failed to configure audio devices: ${e.message}", true)
                     }
@@ -1383,16 +1383,10 @@ object SipEngine {
                 else log("Codec DISABLED: $codecId")
             }
 
-            try {
-                val adm = ep.audDevManager()
-                // Keep both software echo cancellation and noise suppression off.
-                // Android's selected communication device may apply its own hardware
-                // processing; the PJSIP wrapper does not expose its AudioRecord session
-                // for safely attaching an Android NoiseSuppressor effect here.
-                adm.setEcOptions(0, 0)
-            } catch (e: Throwable) {
-                log("Note on EC settings: ${e.message}")
-            }
+            // Echo cancellation is left to the platform. PJSIP's own EC is already off
+            // through medConfig.ecOptions/ecTailLen; calling setEcOptions(0, 0) here
+            // would hit pjmedia's device-EC branch (set_cap(EC, false)) and switch off
+            // Android's AcousticEchoCanceler, which makes the far end hear an echo.
 
             log("Codec & Audio configuration complete. Preferred=$targetCodecId (configured=${preferred.toCodecId()})")
         } catch (e: Throwable) {
@@ -1546,6 +1540,16 @@ object SipEngine {
     private var inAppBridge: InAppCaptureBridge? = null
     private var inAppPlaylistPlayer: AudioMediaPlayer? = null
 
+    /**
+     * True while Voxa's own recorder playlist feeds the call. The device capture must
+     * NOT be transmitted into the same call at the same time: two copies of one
+     * microphone, offset by the playlist's buffering latency, reach the far end as a
+     * doubled voice or an echo.
+     */
+    @Volatile
+    var isInAppCaptureActive: Boolean = false
+        private set
+
     private const val MIC_PREFS = "voxa_mic_health"
     private const val MIC_KEY_BROKEN = "device_capture_broken"
 
@@ -1614,8 +1618,6 @@ object SipEngine {
                 }
                 val call = callMap[callId] ?: return
                 val adm = endpoint?.audDevManager() ?: return
-                // Route the device capture OUT of the path: with the null device the
-                // playlist is the only capture source feeding the call.
                 (inAppPlaylistPlayer as? AudioMediaPlayer)?.let { old ->
                     try { old.delete() } catch (_: Throwable) {}
                 }
@@ -1624,15 +1626,25 @@ object SipEngine {
                 paths.forEach { sv.add(it) }
                 player.createPlaylist(sv, "voxa_inapp_cap", 0L)
                 inAppPlaylistPlayer = player
+                val captureMedia = try { adm.captureDevMedia } catch (_: Throwable) { null }
                 val ci = call.info
                 for (i in 0 until ci.media.size) {
                     val mi = ci.media.get(i)
                     if (mi.type != pjmedia_type.PJMEDIA_TYPE_AUDIO) continue
                     if (mi.status != pjsua_call_media_status.PJSUA_CALL_MEDIA_ACTIVE) continue
                     val aud = AudioMedia.typecastFromMedia(call.getMedia(mi.index))
+                    // Detach the device capture first: from here on the playlist is the
+                    // ONLY microphone source feeding this call. Leaving both bridged makes
+                    // the far end hear the same voice twice — the "double voice" reports.
+                    try {
+                        captureMedia?.stopTransmit(aud)
+                    } catch (e: Throwable) {
+                        log("IN-APP CAPTURE: could not detach device capture: ${e.message}", true)
+                    }
                     player.startTransmit(aud)
                 }
-                log("IN-APP CAPTURE: playlist bridged into callId=$callId (${paths.size} chunks)", false)
+                isInAppCaptureActive = true
+                log("IN-APP CAPTURE: playlist bridged into callId=$callId (${paths.size} chunks), device capture detached", false)
                 markDeviceCaptureBroken()
             } catch (e: Throwable) {
                 log("IN-APP CAPTURE: bridging failed: ${e.message}", true)
@@ -1644,15 +1656,31 @@ object SipEngine {
     fun stopInAppCaptureFallback() {
         runOnPjsipThread {
             registerCurrentThreadEx()
-            synchronized(pjsipLock) {
+            val liveCallId = synchronized(pjsipLock) {
                 try {
                     (inAppPlaylistPlayer as? AudioMediaPlayer)?.delete()
                 } catch (_: Throwable) {}
                 inAppPlaylistPlayer = null
                 inAppBridge?.stop()
                 inAppBridge = null
+                isInAppCaptureActive = false
+                _callSession.value?.callId?.takeIf { callMap.containsKey(it) }
+            }
+            // Hand the microphone back to the device path so a call that is still
+            // running keeps sending audio after the fallback is torn down.
+            if (liveCallId != null) {
+                synchronized(pjsipLock) { rebridgeLocked(liveCallId) }
             }
         }
+    }
+
+    /** Forgets the persisted "capture is broken on this phone" verdict. */
+    fun clearDeviceCaptureBrokenFlag() {
+        deviceCaptureKnownBroken = false
+        try {
+            appContext?.getSharedPreferences(MIC_PREFS, 0)?.edit()
+                ?.putBoolean(MIC_KEY_BROKEN, false)?.apply()
+        } catch (_: Throwable) {}
     }
 
     /**
@@ -1678,8 +1706,12 @@ object SipEngine {
             if (mi.status != pjsua_call_media_status.PJSUA_CALL_MEDIA_ACTIVE) continue
             val aud = AudioMedia.typecastFromMedia(call.getMedia(mi.index))
             // RX: call media -> playback (what we hear). TX: capture -> call media.
+            // While the in-app playlist feeds the call the device capture stays detached,
+            // otherwise the far end receives the microphone twice (double voice / echo).
             aud.startTransmit(playbackMedia)
-            captureMedia.startTransmit(aud)
+            if (CaptureSourcePolicy.mayTransmitDeviceCapture(isInAppCaptureActive)) {
+                captureMedia.startTransmit(aud)
+            }
             // Empirical pjsua2 gain direction: adjustTxLevel = mic -> remote.
             aud.adjustTxLevel(if (session?.isMuted == true) 0f else baseGain)
             aud.adjustRxLevel(
@@ -1689,6 +1721,8 @@ object SipEngine {
             )
             recorder?.let { rec ->
                 aud.startTransmit(rec)
+                // The local recording always taps the real microphone, even while the
+                // in-app playlist (and not the device capture) feeds the far end.
                 captureMedia.startTransmit(rec)
             }
             log("audio bridge re-established for callId=$callId stream=$i", false)
