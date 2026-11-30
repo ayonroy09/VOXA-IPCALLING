@@ -1584,6 +1584,7 @@ object SipEngine {
 
     private var inAppBridge: InAppCaptureBridge? = null
     private var inAppPlaylistPlayer: AudioMediaPlayer? = null
+    private var liveCapturePort: LiveCapturePort? = null
 
     /**
      * True while Voxa's own recorder playlist feeds the call. The device capture must
@@ -1627,50 +1628,37 @@ object SipEngine {
     fun startInAppCaptureFallback(callId: Int) {
         runOnPjsipThread {
             registerCurrentThreadEx()
-            if (inAppBridge?.isActive() == true) {
-                bridgeInAppCaptureLocked(callId)
-                return@runOnPjsipThread
-            }
-            val bridge = InAppCaptureBridge(
-                java.io.File((appContext ?: return@runOnPjsipThread).cacheDir, "inapp_capture")
-            ) { msg, err ->
-                log(msg, err)
-            }
-            if (!bridge.start()) {
-                log("IN-APP CAPTURE: recorder failed to start for callId=$callId", true)
-                return@runOnPjsipThread
-            }
-            inAppBridge = bridge
-            // Poll until ~6 s of audio is buffered, then bridge it into the call.
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                runOnPjsipThread {
-                    registerCurrentThreadEx()
-                    bridgeInAppCaptureLocked(callId)
-                }
-            }, 6_500)
+            bridgeInAppCaptureLocked(callId)
         }
     }
 
-    /** Wires the captured WAV chunks into the call on the PJSIP thread. */
+    /**
+     * Wires a real-time capture port into the call on the PJSIP thread. The port
+     * replaces the old WAV-chunk playlist player, whose queue ahead of the call grew
+     * the far end's delay by seconds every minute and dropped the mic entirely when
+     * its chunk-writer thread died.
+     */
     private fun bridgeInAppCaptureLocked(callId: Int) {
         synchronized(pjsipLock) {
             try {
-                val bridge = inAppBridge ?: return
-                val paths = bridge.capturedChunkPaths
-                if (paths.isEmpty()) {
-                    log("IN-APP CAPTURE: no chunks ready for callId=$callId", true)
-                    return
-                }
                 val call = callMap[callId] ?: return
                 val adm = endpoint?.audDevManager() ?: return
-                (inAppPlaylistPlayer as? AudioMediaPlayer)?.let { old ->
-                    try { old.delete() } catch (_: Throwable) {}
+                if (liveCapturePort == null) {
+                    val port = LiveCapturePort { msg, err -> log(msg, err) }
+                    if (!port.start()) {
+                        log("IN-APP CAPTURE: live recorder failed to start for callId=$callId", true)
+                        return
+                    }
+                    try {
+                        port.create("voxa_live_cap")
+                    } catch (e: Throwable) {
+                        log("IN-APP CAPTURE: createPort failed: ${e.message}", true)
+                        port.stop()
+                        return
+                    }
+                    liveCapturePort = port
                 }
-                val player = AudioMediaPlayer()
-                val sv = StringVector()
-                paths.forEach { sv.add(it) }
-                player.createPlaylist(sv, "voxa_inapp_cap", 0L)
-                inAppPlaylistPlayer = player
+                val port = liveCapturePort ?: return
                 val captureMedia = try { adm.captureDevMedia } catch (_: Throwable) { null }
                 val ci = call.info
                 for (i in 0 until ci.media.size) {
@@ -1678,7 +1666,7 @@ object SipEngine {
                     if (mi.type != pjmedia_type.PJMEDIA_TYPE_AUDIO) continue
                     if (mi.status != pjsua_call_media_status.PJSUA_CALL_MEDIA_ACTIVE) continue
                     val aud = AudioMedia.typecastFromMedia(call.getMedia(mi.index))
-                    // Detach the device capture first: from here on the playlist is the
+                    // Detach the device capture first: from here on the live port is the
                     // ONLY microphone source feeding this call. Leaving both bridged makes
                     // the far end hear the same voice twice — the "double voice" reports.
                     try {
@@ -1686,10 +1674,15 @@ object SipEngine {
                     } catch (e: Throwable) {
                         log("IN-APP CAPTURE: could not detach device capture: ${e.message}", true)
                     }
-                    player.startTransmit(aud)
+                    try {
+                        port.startTransmit(aud)
+                    } catch (e: Throwable) {
+                        log("IN-APP CAPTURE: port transmit failed: ${e.message}", true)
+                        return
+                    }
                 }
                 isInAppCaptureActive = true
-                log("IN-APP CAPTURE: playlist bridged into callId=$callId (${paths.size} chunks), device capture detached", false)
+                log("IN-APP CAPTURE: live capture port bridged into callId=$callId, device capture detached", false)
                 markDeviceCaptureBroken()
             } catch (e: Throwable) {
                 log("IN-APP CAPTURE: bridging failed: ${e.message}", true)
@@ -1702,10 +1695,13 @@ object SipEngine {
         runOnPjsipThread {
             registerCurrentThreadEx()
             val liveCallId = synchronized(pjsipLock) {
-                try {
-                    (inAppPlaylistPlayer as? AudioMediaPlayer)?.delete()
-                } catch (_: Throwable) {}
+                try { (inAppPlaylistPlayer as? AudioMediaPlayer)?.delete() } catch (_: Throwable) {}
                 inAppPlaylistPlayer = null
+                liveCapturePort?.let { port ->
+                    try { port.stop() } catch (_: Throwable) {}
+                    try { port.delete() } catch (_: Throwable) {}
+                }
+                liveCapturePort = null
                 inAppBridge?.stop()
                 inAppBridge = null
                 isInAppCaptureActive = false
