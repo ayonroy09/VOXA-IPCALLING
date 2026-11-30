@@ -16,6 +16,9 @@ This release rebuilds the interface on a real design system and folds in the cra
 - **New type scale** — display sizes up to 52/40 sp with tighter tracking, so call names and
   the dialled number read at a glance; letter spacing opened up on dialpad letters.
 - **Light and dark stay in step** — both schemes are generated from the same token values.
+  The status greens ("connected/encrypted" and "media-only encryption") ship as light/dark
+  pairs resolved per surface, so those labels keep ≥ 4.5:1 contrast in the light, dark and
+  both glass themes instead of turning into near-invisible text on white.
 
 ## Dialpad
 
@@ -53,7 +56,8 @@ log and contacts; the repair migration runs once on first launch.
 
 ## Notes
 
-- No audio, SIP or battery behaviour changed in this release — the mutable invariants
-  (`pjsipLock`, mandatory-SRTP fail-closed, zero idle wake locks, no polling loops) are intact.
+- No call-audio, SIP or battery behaviour changed in this release beyond the `enumDev2()`
+  lifetime fix above — the mutable invariants (`pjsipLock`, mandatory-SRTP fail-closed, zero
+  idle wake locks, no polling loops) are intact.
 - Not verified on a physical device in this run: visual layout, and the 4.3.0 → 4.4.0 upgrade
   path. The unit suite and both APK builds are green.
