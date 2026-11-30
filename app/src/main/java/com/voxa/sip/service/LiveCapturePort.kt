@@ -5,11 +5,93 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import org.pjsip.pjsua2.AudioMediaPort
+import org.pjsip.pjsua2.ByteVector
 import org.pjsip.pjsua2.MediaFormatAudio
 import org.pjsip.pjsua2.MediaFrame
+import org.pjsip.pjsua2.pjmedia_frame_type
 import org.pjsip.pjsua2.pjmedia_type
-import java.util.concurrent.locks.ReentrantLock
-import kotlin.concurrent.withLock
+
+/**
+ * Frame geometry and frame building for the live capture port.
+ *
+ * Kept apart from [LiveCapturePort] so it can be unit tested on the JVM: the port
+ * extends the native pjsua2 class, which cannot be loaded by a plain JVM test.
+ */
+internal object LivePcm {
+    const val SAMPLE_RATE = 16000
+    const val CHANNELS = 1
+    const val BITS_PER_SAMPLE = 16
+    const val FRAME_MS = 20L
+    const val FRAME_BYTES = (SAMPLE_RATE * CHANNELS * 2 * FRAME_MS / 1000).toInt()
+    const val RING_BYTES = FRAME_BYTES * 25 // 500 ms ceiling
+    const val SILENCE = 0
+
+    /** Guard against a bogus request size; one 20 ms frame is 640 bytes. */
+    const val MAX_FRAME_BYTES = 8192
+
+    /** Requested frame size in bytes, falling back to one 20 ms frame. */
+    fun frameSizeBytes(requested: Long): Int =
+        if (requested in 1..MAX_FRAME_BYTES.toLong()) requested.toInt() else FRAME_BYTES
+
+    /** Outbound frame for a PJSIP request of [requestedBytes] bytes. */
+    fun frameSamples(requestedBytes: Long, ring: PcmRingBuffer): ShortArray {
+        val samples = ShortArray(frameSizeBytes(requestedBytes))
+        ring.readInto(samples)
+        return samples
+    }
+}
+
+/**
+ * Fixed-size PCM ring buffer shared by the recorder thread (writer) and PJSIP's
+ * media thread (reader).
+ *
+ * Bytes are stored as unsigned 8-bit values (0..255) so [readInto] can hand them to
+ * a pjsua2 [ByteVector] element by element without sign surprises. When the writer
+ * outruns the reader the oldest bytes are dropped, so the amount of audio waiting
+ * ahead of the call can never exceed [capacity] and the far end's delay stays pinned.
+ */
+internal class PcmRingBuffer(val capacity: Int) {
+
+    private val ring = ByteArray(capacity)
+    private var readPos = 0
+    private var writePos = 0
+
+    var buffered = 0
+        private set
+
+    @Synchronized
+    fun write(src: ByteArray, len: Int) {
+        val n = if (len > src.size) src.size else len
+        for (i in 0 until n) {
+            ring[writePos] = src[i]
+            writePos = (writePos + 1) % capacity
+        }
+        buffered += n
+        if (buffered > capacity) {
+            // Overrun: drop the oldest audio so latency stays pinned, never grows.
+            val excess = buffered - capacity
+            readPos = (readPos + excess) % capacity
+            buffered = capacity
+        }
+    }
+
+    /**
+     * Fills [out] from the ring. Returns how many leading elements hold real audio;
+     * the rest are zeroed, which is what the caller sends as silence on under-run.
+     */
+    @Synchronized
+    fun readInto(out: ShortArray): Int {
+        val want = out.size
+        val have = if (buffered < want) buffered else want
+        for (i in 0 until have) {
+            out[i] = (ring[readPos].toInt() and 0xff).toShort()
+            readPos = (readPos + 1) % capacity
+        }
+        buffered -= have
+        for (i in have until want) out[i] = LivePcm.SILENCE.toShort()
+        return have
+    }
+}
 
 /**
  * Real-time microphone injection for the in-app capture fallback.
@@ -22,29 +104,22 @@ import kotlin.concurrent.withLock
  * buffer that Voxa's own AudioRecord fills, so there is no queue ahead of the
  * call and no file I/O in the capture path.
  *
- * The ring buffer holds [RING_BYTES] (~500 ms) of audio. When the recorder
- * under-runs (mic starved or the port races ahead) [onFrameRequested] emits
- * silence instead of stale buffered audio, so the delay can never grow.
+ * The ring holds [LivePcm.RING_BYTES] (~500 ms) of audio. When the recorder
+ * under-runs the port emits silence instead of stale buffered audio, so the delay
+ * can never grow.
+ *
+ * pjsua2 contract (pjsip/src/pjsua2/media.cpp, `get_frame`): the [MediaFrame] given
+ * to [onFrameRequested] starts with an EMPTY buffer, carries the number of bytes
+ * PJSIP wants in `frame.size`, and the C++ layer then copies
+ * `min(frame.buf.size, frame.size)` bytes to the bridge. A frame must therefore be
+ * built from `frame.size` and handed back through `frame.buf`; reading `frame.buf`
+ * first yields a zero-length buffer, i.e. permanent silence at the far end.
  */
 class LiveCapturePort(
     private val onLog: (String, Boolean) -> Unit
 ) : AudioMediaPort() {
 
-    companion object {
-        const val SAMPLE_RATE = 16000
-        const val CHANNELS = 1
-        const val BITS_PER_SAMPLE = 16
-        const val FRAME_MS = 20L
-        const val FRAME_BYTES = (SAMPLE_RATE * CHANNELS * 2 * FRAME_MS / 1000).toInt()
-        const val RING_BYTES = FRAME_BYTES * 25 // 500 ms ceiling
-        const val SILENCE = 0
-    }
-
-    private val lock = ReentrantLock()
-    private val ring = ByteArray(RING_BYTES)
-    private var readPos = 0
-    private var writePos = 0
-    private var buffered = 0
+    private val ring = PcmRingBuffer(LivePcm.RING_BYTES)
 
     private var audioRecord: AudioRecord? = null
     private var readerThread: Thread? = null
@@ -53,7 +128,7 @@ class LiveCapturePort(
     fun start(): Boolean {
         if (running) return true
         val minBuf = AudioRecord.getMinBufferSize(
-            SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+            LivePcm.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
         )
         if (minBuf <= 0) {
             onLog("LiveCapturePort: minBufferSize failed ($minBuf)", true)
@@ -63,8 +138,8 @@ class LiveCapturePort(
             @SuppressLint("MissingPermission")
             AudioRecord(
                 MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, RING_BYTES * 2)
+                LivePcm.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, LivePcm.RING_BYTES * 2)
             )
         } catch (e: Throwable) {
             onLog("LiveCapturePort: AudioRecord create failed: ${e.message}", true)
@@ -75,9 +150,20 @@ class LiveCapturePort(
             onLog("LiveCapturePort: AudioRecord not initialized", true)
             return false
         }
+        try {
+            rec.startRecording()
+            if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                rec.release()
+                onLog("LiveCapturePort: AudioRecord did not enter recording state", true)
+                return false
+            }
+        } catch (e: Throwable) {
+            try { rec.release() } catch (_: Throwable) {}
+            onLog("LiveCapturePort: startRecording failed: ${e.message}", true)
+            return false
+        }
         audioRecord = rec
         running = true
-        rec.startRecording()
         readerThread = Thread({ pumpLoop(rec) }, "voxa-live-capture").apply {
             priority = Thread.MAX_PRIORITY
             start()
@@ -86,8 +172,8 @@ class LiveCapturePort(
     }
 
     private fun pumpLoop(rec: AudioRecord) {
-        val shortChunk = ShortArray(FRAME_BYTES / 2)
-        val byteChunk = ByteArray(FRAME_BYTES)
+        val shortChunk = ShortArray(LivePcm.FRAME_BYTES / 2)
+        val byteChunk = ByteArray(LivePcm.FRAME_BYTES)
         try {
             while (running) {
                 var read = 0
@@ -102,55 +188,26 @@ class LiveCapturePort(
                     byteChunk[2 * i] = (s and 0xff).toByte()
                     byteChunk[2 * i + 1] = ((s shr 8) and 0xff).toByte()
                 }
-                push(byteChunk, read * 2)
+                ring.write(byteChunk, read * 2)
             }
         } catch (_: Throwable) {
         }
     }
 
-    private fun push(data: ByteArray, len: Int) {
-        lock.withLock {
-            for (i in 0 until len) {
-                ring[writePos] = data[i]
-                writePos = (writePos + 1) % RING_BYTES
-            }
-            buffered += len
-            if (buffered > RING_BYTES) {
-                // Overrun: drop the oldest audio so latency stays pinned, never grows.
-                val excess = buffered - RING_BYTES
-                readPos = (readPos + excess) % RING_BYTES
-                buffered = RING_BYTES
-            }
-        }
-    }
-
-    /** PJSIP media thread: fill the requested frame from the ring, silence on under-run. */
+    /** PJSIP media thread: build the frame PJSIP asked for, silence on under-run. */
     override fun onFrameRequested(frame: MediaFrame) {
-        val out = frame.buf
-        lock.withLock {
-            val outLen = out.size
-            val want = if (outLen < FRAME_BYTES) outLen else FRAME_BYTES
-            if (buffered >= want) {
-                for (i in 0 until want) {
-                    out.set(i, ring[readPos].toShort())
-                    readPos = (readPos + 1) % RING_BYTES
-                }
-                buffered -= want
-            } else {
-                for (i in 0 until outLen) out.set(i, SILENCE.toShort())
-            }
-        }
-        frame.type = pjmedia_type.PJMEDIA_TYPE_AUDIO
+        frame.buf = ByteVector(LivePcm.frameSamples(frame.size, ring))
+        frame.type = pjmedia_frame_type.PJMEDIA_FRAME_TYPE_AUDIO
     }
 
     /** Creates the underlying PJSIP port (call on the PJSIP thread under pjsipLock). */
     fun create(name: String) {
         val fmt = MediaFormatAudio()
         fmt.type = pjmedia_type.PJMEDIA_TYPE_AUDIO
-        fmt.clockRate = SAMPLE_RATE.toLong()
-        fmt.channelCount = CHANNELS.toLong()
-        fmt.bitsPerSample = BITS_PER_SAMPLE.toLong()
-        fmt.frameTimeUsec = FRAME_MS * 1000L
+        fmt.clockRate = LivePcm.SAMPLE_RATE.toLong()
+        fmt.channelCount = LivePcm.CHANNELS.toLong()
+        fmt.bitsPerSample = LivePcm.BITS_PER_SAMPLE.toLong()
+        fmt.frameTimeUsec = LivePcm.FRAME_MS * 1000L
         fmt.avgBps = 0
         fmt.maxBps = 0
         createPort(name, fmt)
@@ -158,9 +215,10 @@ class LiveCapturePort(
 
     fun stop() {
         running = false
+        // Unblock a read() that is waiting for the first chunk, then let the thread exit.
+        try { audioRecord?.stop() } catch (_: Throwable) {}
         try { readerThread?.join(1500) } catch (_: Throwable) {}
         readerThread = null
-        try { audioRecord?.stop() } catch (_: Throwable) {}
         try { audioRecord?.release() } catch (_: Throwable) {}
         audioRecord = null
     }

@@ -14,6 +14,8 @@ import com.voxa.sip.data.model.Transport
 import com.voxa.sip.data.repository.BalanceRepository
 import com.voxa.sip.service.CallEncryptionHelper
 import com.voxa.sip.service.CallRedirectionPolicy
+import com.voxa.sip.service.LivePcm
+import com.voxa.sip.service.PcmRingBuffer
 import com.voxa.sip.service.TelecomHelper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -329,5 +331,49 @@ class VoxaPhase2Test {
         val numbers = listOf("+8801712345678", "01898765432")
         assertEquals(numbers, converters.toStringList(converters.fromStringList(numbers)))
         assertEquals("[]", converters.fromStringList(null))
+    }
+
+    /**
+     * Regression: the live capture port sized its outbound frame from the (empty)
+     * frame buffer PJSIP handed it instead of the byte count PJSIP requested, so
+     * pjsua2 copied zero bytes and the far end heard pure silence for the whole call.
+     */
+    @Test
+    fun liveCapturePortBuildsTheFrameSizePjsipRequests() {
+        val ring = PcmRingBuffer(LivePcm.RING_BYTES)
+        val pcm = ByteArray(LivePcm.FRAME_BYTES) { (it and 0xff).toByte() }
+        ring.write(pcm, pcm.size)
+
+        val frame = LivePcm.frameSamples(LivePcm.FRAME_BYTES.toLong(), ring)
+
+        assertEquals(LivePcm.FRAME_BYTES, frame.size)
+        // Byte i of the ring arrives as unsigned value i, in order, 16-bit LE untouched.
+        for (i in pcm.indices) assertEquals((pcm[i].toInt() and 0xff), frame[i].toInt())
+        assertEquals(0, ring.buffered)
+
+        // A nonsense request size must not produce a zero-length (silent) frame.
+        assertEquals(
+            LivePcm.FRAME_BYTES,
+            LivePcm.frameSamples(0L, PcmRingBuffer(64)).size
+        )
+    }
+
+    @Test
+    fun pcmRingBufferPinsLatencyAndSendsSilenceOnUnderrun() {
+        val ring = PcmRingBuffer(8)
+
+        // Under-run: nothing queued yet -> silence, not stale audio.
+        val silent = ShortArray(4)
+        assertEquals(0, ring.readInto(silent))
+        for (s in silent) assertEquals(0, s.toInt())
+
+        // Over-run: writing 12 bytes into a 8-byte ring keeps only the newest 8,
+        // so the far end's delay can never grow past one ring.
+        ring.write(ByteArray(12) { it.toByte() }, 12)
+        assertEquals(8, ring.buffered)
+        val out = ShortArray(8)
+        assertEquals(8, ring.readInto(out))
+        assertEquals(listOf(4, 5, 6, 7, 8, 9, 10, 11), out.map { it.toInt() })
+        assertEquals(0, ring.buffered)
     }
 }

@@ -1585,6 +1585,7 @@ object SipEngine {
     private var inAppBridge: InAppCaptureBridge? = null
     private var inAppPlaylistPlayer: AudioMediaPlayer? = null
     private var liveCapturePort: LiveCapturePort? = null
+    private var liveCaptureTarget: AudioMedia? = null
 
     /**
      * True while Voxa's own recorder playlist feeds the call. The device capture must
@@ -1676,6 +1677,7 @@ object SipEngine {
                     }
                     try {
                         port.startTransmit(aud)
+                        liveCaptureTarget = aud
                     } catch (e: Throwable) {
                         log("IN-APP CAPTURE: port transmit failed: ${e.message}", true)
                         return
@@ -1699,8 +1701,12 @@ object SipEngine {
                 inAppPlaylistPlayer = null
                 liveCapturePort?.let { port ->
                     try { port.stop() } catch (_: Throwable) {}
+                    // Detach before deleting: destroying a port that is still wired into
+                    // a call's media leaves the conference bridge pointing at freed memory.
+                    liveCaptureTarget?.let { aud -> try { port.stopTransmit(aud) } catch (_: Throwable) {} }
                     try { port.delete() } catch (_: Throwable) {}
                 }
+                liveCaptureTarget = null
                 liveCapturePort = null
                 inAppBridge?.stop()
                 inAppBridge = null
