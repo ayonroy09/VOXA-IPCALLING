@@ -506,12 +506,13 @@ object SipEngine {
                             sndAutoCloseTime = 1
                             val hasHwAec = try { android.media.audiofx.AcousticEchoCanceler.isAvailable() } catch(e: Exception) { false }
                             
-                            // The bundled software EC crashes in pjmedia_echo_capture
-                            // on some Android AudioRecord implementations. Rely only on
-                            // the device audio processing path and keep PJSIP processing off.
+                            // Echo cancellation is applied per call through the running sound
+                            // device (applyEchoCancellationLocked), after the device has been
+                            // (re)opened. A non-zero tail here takes the whole audio path down
+                            // if EC init fails, so the runtime API is used instead.
                             ecOptions = 0
                             ecTailLen = 0
-                            log("PJSIP software audio processing disabled; using device audio processing only.")
+                            log("PJSIP echo canceller configured at call time (hwAecAvailable=$hasHwAec).")
 
                             // Stream VAD off. With VAD on, a quiet/low-gain microphone was
                             // classified as silence and the far end received no speech at all.
@@ -1428,11 +1429,41 @@ object SipEngine {
                     // bridges operate against a live capture device.
                     adm.setCaptureDev(-1)
                     adm.setPlaybackDev(-1)
+                    applyEchoCancellationLocked(adm)
                     log("Call audio: restarted sound device (auto-select). Available: [$names]", false)
                 } catch (e: Throwable) {
                     log("forceAudioDevicesForCall failed: ${e.message}", true)
                 }
             }
+        }
+    }
+
+    /**
+     * Switches on PJSIP's acoustic echo canceller on the live sound device.
+     *
+     * Nothing cancelled echo before this: `ecTailLen` is 0 (see the medConfig comment) and
+     * the Android [android.media.audiofx.AcousticEchoCanceler] is a session effect that has
+     * to be attached to the AudioRecord the app creates. PJSIP opens its own capture
+     * stream, so the platform never applied it and the far end heard its own voice come
+     * back — louder still under the old 2.0x RX gain. The 2.18 build ships a WebRTC EC and
+     * this runtime call is where it takes effect.
+     *
+     * Must run under [pjsipLock] with the sound device open. The call throws instead of
+     * aborting when the device is not open or the build has no EC backend, so a phone that
+     * cannot cancel echo keeps working exactly as it did.
+     */
+    private fun applyEchoCancellationLocked(adm: AudDevManager) {
+        if (!currentEcEnabled) {
+            log("Call audio: echo canceller disabled in the account's audio settings", false)
+            return
+        }
+        val options = if (currentNsEnabled) EchoControl.OPTIONS
+                      else EchoControl.OPTIONS and EchoControl.NOISE_SUPPRESSOR.inv()
+        try {
+            adm.setEcOptions(options, EchoControl.TAIL_MS)
+            log("Call audio: echo canceller on (tail ${EchoControl.TAIL_MS}ms, ns=$currentNsEnabled)", false)
+        } catch (e: Throwable) {
+            log("Call audio: echo canceller unavailable (${e.message}) — call continues without it", true)
         }
     }
 
@@ -1754,6 +1785,7 @@ object SipEngine {
             synchronized(pjsipLock) {
                 try {
                     val call = callMap[callId] ?: return@runOnPjsipThread
+                    endpoint?.audDevManager()?.let { applyEchoCancellationLocked(it) }
                     val ci = call.info
 
                     rebridgeLocked(callId)

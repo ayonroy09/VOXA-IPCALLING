@@ -1,8 +1,36 @@
-# Voxa v4.4.0 — Agent Handoff Summary
+# Voxa v4.4.1 — Agent Handoff Summary
 
-**Last Verified Build:** see the release for v4.4.0 (`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease`)
+**Last Verified Build:** see the release for v4.4.1 (`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease`)
 **Compiled APK:** `app/build/outputs/apk/release/app-release.apk` (`:app:assembleRelease`)
-**Package / Version:** `com.voxa.sip` — `versionCode 440`, `versionName "4.4.0"`
+**Package / Version:** `com.voxa.sip` — `versionCode 441`, `versionName "4.4.1"`
+
+---
+
+## Session: single incoming alert + echo cancellation → 4.4.1 (2026-11-30)
+
+Reported after 4.4.0: "double call is back", a full-screen call notification *plus* a status-bar
+popup for one call, and louder echo for the far end.
+
+- `service/IncomingAlertPolicy.kt` (new, pure): `decide(isForeground, isSystemDialerManaged, isDnd)`
+  returns `NONE` / `IN_APP_ONLY` / `NOTIFICATION`, and `wantsFullScreenIntent(screenInteractive,
+  keyguardLocked)` is true only for a dark or locked screen. `SipServiceNotification.showCallNotificationStatic`
+  now cancels and returns for anything but `NOTIFICATION`, so the in-app incoming screen is the only
+  alert while Voxa is visible (it used to post the notification on top of it), and a ringing notification
+  no longer asks for full-screen **and** heads-up at once.
+- `SipEngine.applyEchoCancellationLocked()`: enables PJSIP's WebRTC echo canceller on the live sound
+  device via `AudDevManager.setEcOptions(128, 200)` — called after `forceAudioDevicesForCall()` reopens
+  the device and again from `reconnectAudioPathForCall()`. Respects `currentEcEnabled`/`currentNsEnabled`.
+  medConfig still has `ecOptions = 0` / `ecTailLen = 0` on purpose: a bad tail there fails device open
+  and kills the audio path, while the runtime call only throws (caught, logged, call continues).
+  `service/EchoControl.kt` holds the tail/flags without pjsua2 types so JVM tests can assert them.
+- `SipAudioController`: `DEFAULT_RX_VOLUME` 6f → 3f (2.0x → 1.0x) and `MIC_GAIN_REAL` 1.2 → 1.0.
+  Those two gains were adding ~7.6 dB to the echo loop and clipping the RX path.
+- Tests: 6 new cases in `service/IncomingCallFallbackPolicyTest.kt` (48 total). The alert-policy and
+  gain cases fail on the 4.4.0 code.
+
+Not verifiable here: on-device echo level and whether the Pixel's AEC via PJSIP is clean; no phone in
+this sandbox. If a device ever reports `echo canceller unavailable` in the log, the call continues
+without EC exactly as in 4.4.0.
 
 ---
 

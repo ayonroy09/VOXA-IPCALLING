@@ -3,9 +3,11 @@ package com.voxa.sip.service
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.voxa.sip.MainActivity
@@ -136,10 +138,25 @@ fun showCallNotificationStatic(context: Context, callerName: String = "", callId
     // When Google Phone / Android Telecom natively manages this call (SYSTEM_DIALER mode),
     // Google Phone already renders the full-screen call UI and ongoing/incoming call notification.
     // Posting a second Voxa CallStyle notification causes a duplicate/phantom call alert.
-    if (session.isSystemDialerManaged) {
-        Log.d("SipService", "showCallNotificationStatic: skipping — callId=${session.callId} is managed by Google Phone")
+    // While Voxa's own incoming call screen is on screen it is already the alert, so the
+    // notification is just as redundant there.
+    val alertSurface = IncomingAlertPolicy.decide(
+        isForeground = com.voxa.sip.AppState.isForeground,
+        isSystemDialerManaged = session.isSystemDialerManaged,
+        isDnd = SipEngine.isDndActive()
+    )
+    if (alertSurface != IncomingAlertSurface.NOTIFICATION) {
+        Log.d("SipService", "showCallNotificationStatic: skipping — callId=${session.callId} surface=$alertSurface")
         nm.cancel(NOTIF_ID_INCOMING)
         return
+    }
+
+    // A full-screen intent plus a heads-up notification for the same call shows it twice.
+    // Ask for the full-screen UI only when the screen is dark or locked.
+    val wantsFullScreen = run {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        IncomingAlertPolicy.wantsFullScreenIntent(pm.isInteractive, km.isKeyguardLocked)
     }
 
     Log.d("SipService", "showCallNotificationStatic: caller=$callerName, isForeground=${com.voxa.sip.AppState.isForeground}")
@@ -211,8 +228,10 @@ fun showCallNotificationStatic(context: Context, callerName: String = "", callId
         notifBuilder
             .setContentTitle("Incoming Call")
             .setContentText(displayName)
-            .setFullScreenIntent(contentPi, true)
             .setStyle(NotificationCompat.CallStyle.forIncomingCall(callerPerson, declinePi, answerPi))
+        if (wantsFullScreen) {
+            notifBuilder.setFullScreenIntent(contentPi, true)
+        }
     } else {
         val titleText = when (session.state) {
             CallState.CONFIRMED -> "Active Call"

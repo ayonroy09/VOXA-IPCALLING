@@ -1,5 +1,6 @@
 package com.voxa.sip.service
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -55,5 +56,84 @@ class IncomingCallFallbackPolicyTest {
     fun fallbackWhenModeDisabledOrSelfManaged() {
         assertTrue(shouldFallbackToVoxaUi(CallIntegrationModeStub.DISABLED, true, false))
         assertTrue(shouldFallbackToVoxaUi(CallIntegrationModeStub.SELF_MANAGED, true, false))
+    }
+
+    // ---- one call, one surface (double incoming alert regression) ----
+
+    @Test
+    fun inAppScreenOwnsTheAlertWhileActivityIsForeground() {
+        assertEquals(
+            IncomingAlertSurface.IN_APP_ONLY,
+            IncomingAlertPolicy.decide(
+                isForeground = true,
+                isSystemDialerManaged = false,
+                isDnd = false
+            )
+        )
+    }
+
+    @Test
+    fun notificationOnlyWhenAppIsNotVisible() {
+        assertEquals(
+            IncomingAlertSurface.NOTIFICATION,
+            IncomingAlertPolicy.decide(
+                isForeground = false,
+                isSystemDialerManaged = false,
+                isDnd = false
+            )
+        )
+    }
+
+    @Test
+    fun googlePhoneAndDndSuppressVoxaAlertsEntirely() {
+        assertEquals(
+            IncomingAlertSurface.NONE,
+            IncomingAlertPolicy.decide(false, isSystemDialerManaged = true, isDnd = false)
+        )
+        assertEquals(
+            IncomingAlertSurface.NONE,
+            IncomingAlertPolicy.decide(false, isSystemDialerManaged = false, isDnd = true)
+        )
+    }
+
+    @Test
+    fun fullScreenIntentOnlyForADarkOrLockedScreen() {
+        // Screen on and unlocked: heads-up only, so the call is not shown twice.
+        assertFalse(
+            IncomingAlertPolicy.wantsFullScreenIntent(
+                screenInteractive = true,
+                keyguardLocked = false
+            )
+        )
+        assertTrue(
+            IncomingAlertPolicy.wantsFullScreenIntent(
+                screenInteractive = false,
+                keyguardLocked = false
+            )
+        )
+        assertTrue(
+            IncomingAlertPolicy.wantsFullScreenIntent(
+                screenInteractive = true,
+                keyguardLocked = true
+            )
+        )
+    }
+
+    // ---- no amplified echo path ----
+
+    @Test
+    fun bridgeGainsAreUnitySoEchoIsNotAmplified() {
+        assertEquals(1.0f, SipAudioController.MIC_GAIN_REAL, 0.0001f)
+        assertEquals(
+            1.0f,
+            SipAudioController.callVolumeToPjsipLevel(SipAudioController.DEFAULT_RX_VOLUME),
+            0.0001f
+        )
+    }
+
+    @Test
+    fun echoCancellationIsConfiguredWithAUsableTail() {
+        assertTrue(EchoControl.isConfigured())
+        assertTrue(EchoControl.TAIL_MS >= 150L)
     }
 }

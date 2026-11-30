@@ -14,16 +14,21 @@ import org.pjsip.pjsua2.*
 object SipAudioController {
 
     private const val TAG = "SipEngine"
-    const val MIC_GAIN_REAL = 1.2f
+    /**
+     * Unity mic gain. The previous 1.2 added +1.6 dB to the caller's own echo, which is
+     * the signal the far end hears twice while the acoustic path has no cancellation.
+     */
+    const val MIC_GAIN_REAL = 1.0f
     const val MIC_GAIN_EMULATOR = 2.5f
 
     /**
-     * Fixed default PJSIP RX bridge gain applied at call start. Set to 6f (maps to
-     * 2.0x via [callVolumeToPjsipLevel]) so a fresh call is clear and audible out of the
-     * box, while the phone's native STREAM_VOICE_CALL volume controls the full physical
-     * volume range via the default system volume slider.
+     * Default PJSIP RX bridge gain applied at call start, 3f = 1.0x (unity) through
+     * [callVolumeToPjsipLevel]. The old 6f mapped to 2.0x — +6 dB of the far end's voice
+     * pushed into the earpiece on every call, doubling the acoustic energy that leaks
+     * back into the mic and returns to them as echo. Loudness is the phone's own call
+     * volume slider, which still controls the full physical range.
      */
-    const val DEFAULT_RX_VOLUME = 6f
+    const val DEFAULT_RX_VOLUME = 3f
 
     /** DTMF digits keyed while the call media was not yet ACTIVE (CALLING/EARLY or
      * re-INVITE unhold), flushed by [flushPendingDtmf] once the audio path is up. */
