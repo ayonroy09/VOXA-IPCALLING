@@ -5,8 +5,8 @@ This release rebuilds the interface on a real design system and folds in the cra
 
 ## A design system, not a skin
 
-- **New token layer** — `ui/theme/VoxaTokens.kt` defines spacing (4/8 px scale), two radius
-  families, two shadow levels, motion durations and the whole accent palette in one place.
+- **New token layer** — `ui/theme/VoxaTokens.kt` defines spacing (4/8 px scale), five radius
+  steps, three elevation levels, motion durations and the whole accent palette in one place.
   Screens read colour from `MaterialTheme` and size from the tokens, so a hue or step can be
   changed once and the app follows.
 - **New palette** — Google-dialer blue is gone. Voxa now runs on warm ink neutrals with a
@@ -28,8 +28,8 @@ This release rebuilds the interface on a real design system and folds in the cra
 
 - The dock now **labels all three tabs** — Recents, Keypad, Contacts — with icons above the
   labels, and the active tab is a jade capsule that slides with the pager.
-- A detached round **menu key** keeps the dock's hierarchy clear; every target is at least
-  60 dp tall.
+- A detached round **menu key** keeps the dock's hierarchy clear; the dock is 62 dp tall and
+  each tab is a 52 dp target.
 
 ## Same release: the crash fix
 

@@ -76,7 +76,7 @@ fun AboutScreen(
             }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Voxa 4.3", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+                Text("Voxa 4.4", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
                 Text(
                     text = "Version $currentVersion • Clear, Private Internet Calling",
                     style = MaterialTheme.typography.bodyMedium,
@@ -92,10 +92,10 @@ fun AboutScreen(
             ) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     AboutFeatureRow(Icons.Default.Lock, "Private, Encrypted Calls", "Protects your voice automatically and lets you inspect call security with one tap.")
-                    AboutFeatureRow(Icons.Default.PhoneInTalk, "Built-in Phone App Integration", "Place and answer Voxa calls inside Google Phone, with automatic SIM emergency calling.")
+                    AboutFeatureRow(Icons.Default.PhoneInTalk, "Built-in Phone App Integration (Experimental)", "Optionally place and answer Voxa calls inside Google Phone. Off by default; emergency numbers always use your SIM.")
                     AboutFeatureRow(Icons.Default.Security, "All-Day Battery & Safe Vault", "Zero idle wake locks, hardware-encrypted account storage, and password-locked backups.")
                     AboutFeatureRow(Icons.Default.AccountBalance, "Live Balance & Push Wake", "Fetch your prepaid balance from your provider on demand, and wake instantly for incoming calls.")
-                    AboutFeatureRow(Icons.Default.Palette, "Material You Styling", "Google-style light and dark themes with dynamic color that follows your wallpaper.")
+                    AboutFeatureRow(Icons.Default.Palette, "The Signal Design System", "One jade accent on warm neutral surfaces, a labelled navigation dock, wide dialpad tiles, and light, dark and glass themes.")
                 }
             }
 
@@ -105,14 +105,14 @@ fun AboutScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("What's new in 4.3", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("What's new in 4.4", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
-                        "• New engine: SIP core upgraded to PJSIP 2.18\n" +
-                        "• TLS now really works: OpenSSL 3.3.2 built in (the old engine had no TLS backend)\n" +
-                        "• Opus wideband codec now actually included and offered first\n" +
-                        "• Fixed: the far end could hear a doubled voice or echo on some calls\n" +
-                        "• Fixed: outgoing calls placed from Google Phone could stay silent at your end's microphone\n" +
-                        "• Contacts: redesigned list, details screen, instant sync, SMS quick actions",
+                        "• New look: the \"Signal\" redesign — jade accent, warm neutrals, a labelled navigation dock and wide dialpad keys\n" +
+                        "• One design-token layer now drives colour, spacing, radii, elevation and motion\n" +
+                        "• Fixed: random crashes and the app closing by itself after an update (database repair, schema v4)\n" +
+                        "• Fixed: a corrupt settings file no longer crash-loops the app\n" +
+                        "• Status colours now stay readable in every theme (light, dark and both glass looks)\n" +
+                        "• Google Phone integration is now an optional experimental setting",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

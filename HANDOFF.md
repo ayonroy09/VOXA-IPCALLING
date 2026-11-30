@@ -13,7 +13,10 @@ design rebuild and the crash fix below.
 
 - New token layer `ui/theme/VoxaTokens.kt` (`VoxaSpace`, `VoxaRadius`, `VoxaElevation`,
   `VoxaMotion`, `VoxaSignal`). Palette moved from Google blue to one jade accent on warm ink
-  neutrals; `VoxaBlue` / `VoxaTeal` remain as aliases so older call sites inherit the accent.
+  neutrals; `VoxaBlue` remains an alias of the accent. Status greens live in `VoxaSignal` as
+  light/dark pairs (`emerald`/`emeraldDark`, `teal`/`tealDark`); `VoxaEmerald`, `VoxaTeal`
+  and `ForestGreen` are composable getters that pick the value for the current surface, so a
+  status label keeps ≥ 4.5:1 contrast in light, dark and both glass themes.
 - `VoxaTypography.kt`: display sizes up (52/40 sp) with tighter tracking; `VoxaShapes` now
   maps to the radius tokens.
 - `FloatingPillNavBar.kt`: full-width labelled dock (Recents / Keypad / Contacts) plus a

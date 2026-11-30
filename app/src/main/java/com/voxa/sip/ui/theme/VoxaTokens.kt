@@ -53,6 +53,15 @@ object VoxaSignal {
     val jadeContainerDark = Color(0xFF0C3A2A)
     val onJadeContainerDark = Color(0xFFBBF7DE)
 
+    // Status: fully encrypted / connected. One hue cannot reach 4.5:1 on both
+    // the warm paper and the night surfaces, so each status has a light and a
+    // dark value; VoxaTheme resolves them per surface.
+    val emerald = Color(0xFF0A7F5D)      // 4.6:1 on paper, 5.0:1 on white
+    val emeraldDark = Color(0xFF34C99A)  // 9.3:1 on night
+    // Status: media-only encryption (voice encrypted, signalling clear).
+    val teal = Color(0xFF0F766E)         // 5.0:1 on paper
+    val tealDark = Color(0xFF5EEAD4)     // 13.3:1 on night
+
     // Holds and unencrypted warnings
     val amber = Color(0xFF9A5B00)
     val amberDark = Color(0xFFF2BE6B)

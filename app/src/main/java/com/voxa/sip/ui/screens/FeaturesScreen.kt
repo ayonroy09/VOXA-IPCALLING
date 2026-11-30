@@ -86,9 +86,18 @@ fun FeaturesScreen(
 
     val features = listOf(
         FeatureGuideItem(
+            title = "The New Signal Interface",
+            badge = "New in 4.4",
+            description = "A fresh look built on one design system: a single jade accent on warm neutral surfaces, a labelled navigation dock, wide dialpad tiles with large numbers, and consistent spacing, shapes and motion on every screen.",
+            icon = Icons.Default.AutoAwesome,
+            accent = VoxaEmerald,
+            actionLabel = "Customize Look",
+            targetRoute = NavDest.ThemeSettings.route
+        ),
+        FeatureGuideItem(
             title = "Use Inside Your Built-in Phone App",
-            badge = "Google Phone",
-            description = "Make and receive internet calls straight from your phone's regular dialer, complete with Bluetooth, car audio, and call history. Emergency numbers always go through your SIM card automatically.",
+            badge = "Experimental",
+            description = "Optionally make and receive internet calls from your phone's regular dialer, complete with Bluetooth, car audio, and call history. This integration is off by default and experimental — leave it off if you see odd behaviour in the system dialer. Emergency numbers always go through your SIM card automatically.",
             icon = Icons.Default.PhoneInTalk,
             accent = VoxaTeal,
             actionLabel = "Set Up Phone Integration",
@@ -224,7 +233,7 @@ fun FeaturesScreen(
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = "VOXA 4.3",
+                                        text = "VOXA 4.4",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = VoxaEmerald

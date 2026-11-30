@@ -1,6 +1,6 @@
 # VOXA Privacy Policy
 
-**Last updated: November 2026 — applies to Voxa 4.3 and later**
+**Last updated: November 2026 — applies to Voxa 4.4.0 and later**
 
 ## Summary
 
@@ -35,7 +35,7 @@ Voxa sends data only to the services you configure or use explicitly:
 2. **Balance check (optional, off until you use it):** when you ask Voxa to fetch your prepaid balance, your SIP username and password are sent over HTTPS **only** to your provider's known balance API endpoints, or to a custom `https://` address you configure yourself. Voxa refuses to send credentials anywhere else.
 3. **Push-to-wake (optional):** if you enable push, Voxa tells your SIP proxy to wake the app for incoming calls. Depending on your setup, a push token may be handled by the UnifiedPush distributor app you installed on your device. Voxa does not operate any push server.
 4. **Update check:** Voxa queries the public GitHub releases API (`api.github.com/repos/ayonroy09/VOXA-IPCALLING`) to tell you when a new version is available. GitHub sees your IP address as with any web request. No other data is sent.
-5. **Google Phone / Android Telecom integration:** when enabled, call details (such as the remote SIP address) are shared with Android's Telecom stack and your default Phone app so they can ring and display the call. That processing is covered by Google's privacy policy, not this one.
+5. **Google Phone / Android Telecom integration (experimental, off by default):** when you turn it on, call details (such as the remote SIP address) are shared with Android's Telecom stack and your default Phone app so they can ring and display the call. That processing is covered by Google's privacy policy, not this one.
 
 ## Call Log Sync
 
@@ -57,4 +57,4 @@ SIP secrets are encrypted on-device using Android Keystore (AES-256-GCM). Encryp
 
 ## Changes to This Policy
 
-This policy was rewritten for Voxa 4.0 and applies to Voxa 4.3. If data practices change in a future version, the revised date above will reflect when the policy was last updated.
+This policy was rewritten for Voxa 4.0 and applies to Voxa 4.4.0. If data practices change in a future version, the revised date above will reflect when the policy was last updated.

@@ -10,12 +10,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -29,13 +31,23 @@ val LocalGlassAlpha = staticCompositionLocalOf { 0.65f }
 // ── Voxa "Signal" palette (4.4) — one jade accent on warm ink neutrals ──────
 // Role names below are kept for existing call sites; the hues now come from
 // VoxaSignal, so a screen never needs a literal colour of its own.
-val VoxaEmerald       = Color(0xFF0E9F76) // Encrypted / Connected
+// Status colours are resolved against the surface they sit on: the hue that
+// reaches 4.5:1 on warm paper is unreadable on the night surfaces, so each
+// status has a light and a dark value in VoxaSignal.
+@Composable
+@ReadOnlyComposable
+private fun onLightSurface(): Boolean = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+
+val VoxaEmerald: Color               // Encrypted / Connected
+    @Composable @ReadOnlyComposable get() = if (onLightSurface()) VoxaSignal.emerald else VoxaSignal.emeraldDark
+val VoxaTeal: Color                  // Media-only encryption
+    @Composable @ReadOnlyComposable get() = if (onLightSurface()) VoxaSignal.teal else VoxaSignal.tealDark
 val VoxaBlue          = VoxaSignal.jade   // Primary action (legacy name)
 val VoxaBlueDark      = VoxaSignal.jadeDark
-val VoxaTeal          = VoxaSignal.jadeDark
 val VoxaAmber         = VoxaSignal.amber  // Hold / Unencrypted warning
 val EndRed            = VoxaSignal.coral  // Hangup / Error
-val ForestGreen       = VoxaEmerald       // Alias for existing components
+val ForestGreen: Color               // Answer / live, alias of VoxaEmerald
+    @Composable @ReadOnlyComposable get() = VoxaEmerald
 val SageBackground    = VoxaSignal.paper
 val MintSurface       = VoxaSignal.paperSurface
 val DarkForest        = VoxaSignal.jadeContainerDark
@@ -48,7 +60,7 @@ private val LightColors = lightColorScheme(
     onPrimary          = Color.White,
     primaryContainer   = VoxaSignal.jadeContainer,
     onPrimaryContainer = VoxaSignal.onJadeContainer,
-    secondary          = VoxaEmerald,
+    secondary          = VoxaSignal.emerald,
     onSecondary        = Color.White,
     secondaryContainer = Color(0xFFD6F3E7),
     onSecondaryContainer = VoxaSignal.onJadeContainer,
@@ -97,20 +109,20 @@ val DarkColors = darkColorScheme(
 
 // Quartz: Light Glass
 private val QuartzColors = lightColorScheme(
-    primary            = VoxaBlue,
+    primary            = VoxaSignal.jade,
     onPrimary          = Color.White,
-    primaryContainer   = Color(0xFFD3E3FD),
-    onPrimaryContainer = Color(0xFF041E49),
-    secondary          = VoxaEmerald,
+    primaryContainer   = VoxaSignal.jadeContainer,
+    onPrimaryContainer = VoxaSignal.onJadeContainer,
+    secondary          = VoxaSignal.emerald,
     background         = Color.Transparent,
-    onBackground       = Color.Black,
+    onBackground       = VoxaSignal.ink,
     surface            = Color(0xCCFFFFFF),
-    onSurface          = Color.Black,
-    surfaceVariant     = Color(0xFFE5EAF0),
-    onSurfaceVariant   = Color(0xFF3C4652),
+    onSurface          = VoxaSignal.ink,
+    surfaceVariant     = VoxaSignal.paperMid,
+    onSurfaceVariant   = VoxaSignal.inkMuted,
     surfaceContainerLow     = Color(0xCCFFFFFF),
-    surfaceContainer        = Color(0xD9F4F7FA),
-    surfaceContainerHigh    = Color(0xE6E8EEF5),
+    surfaceContainer        = Color(0xD9FAFBF8),
+    surfaceContainerHigh    = Color(0xE6EFF2EB),
     outline            = Color(0x33000000),
     outlineVariant     = Color(0x22000000),
     error              = EndRed,
@@ -118,20 +130,20 @@ private val QuartzColors = lightColorScheme(
 
 // Obsidian: Dark Glass
 private val ObsidianColors = darkColorScheme(
-    primary            = VoxaBlueDark,
-    onPrimary          = Color(0xFF062E6F),
-    primaryContainer   = Color(0xFF0842A0),
-    onPrimaryContainer = Color(0xFFD3E3FD),
-    secondary          = VoxaEmerald,
+    primary            = VoxaSignal.jadeDark,
+    onPrimary          = VoxaSignal.onJadeContainer,
+    primaryContainer   = VoxaSignal.jadeContainerDark,
+    onPrimaryContainer = VoxaSignal.onJadeContainerDark,
+    secondary          = VoxaSignal.emeraldDark,
     background         = Color.Transparent,
-    onBackground       = Color.White,
-    surface            = Color(0xCC11161D),
-    onSurface          = Color.White,
-    surfaceVariant     = Color(0xFF1D2632),
-    onSurfaceVariant   = Color(0xFFCBD5E1),
-    surfaceContainerLow     = Color(0xCC11161D),
-    surfaceContainer        = Color(0xD9161E29),
-    surfaceContainerHigh    = Color(0xE61E293B),
+    onBackground       = VoxaSignal.chalk,
+    surface            = Color(0xCC101715),
+    onSurface          = VoxaSignal.chalk,
+    surfaceVariant     = VoxaSignal.nightMid,
+    onSurfaceVariant   = VoxaSignal.chalkMuted,
+    surfaceContainerLow     = Color(0xCC101715),
+    surfaceContainer        = Color(0xD9151E1A),
+    surfaceContainerHigh    = Color(0xE61B2521),
     outline            = Color(0x33FFFFFF),
     outlineVariant     = Color(0x22FFFFFF),
     error              = EndRed,
@@ -303,7 +315,7 @@ fun VoxaTheme(
 
     CompositionLocalProvider(
         LocalGlassMode provides glassMode,
-        LocalGlassAlpha provides if (glassMode == GlassMode.Quartz) 0.72f else 0.72f
+        LocalGlassAlpha provides 0.72f
     ) {
         key(themeMode, clampedFont) {
             MaterialTheme(
