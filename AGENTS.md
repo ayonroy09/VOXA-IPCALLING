@@ -1,7 +1,7 @@
-# AGENTS.md — Voxa Android SIP Softphone (v4.4.0)
+# AGENTS.md — Voxa Android SIP Softphone (v4.4.1)
 
 ## Project Snapshot
-- **App:** Voxa (`com.voxa.sip`), `versionCode 440`, `versionName "4.4.0"`
+- **App:** Voxa (`com.voxa.sip`), `versionCode 441`, `versionName "4.4.1"`
 - **Stack:** Kotlin `2.3.10`, KSP `2.3.6`, AGP `9.1.1`, Gradle `9.9.1`, `compileSdk 36`, `targetSdk 35`, `minSdk 26`, Jetpack Compose (Material 3 Expressive, "Signal" design tokens in `ui/theme/VoxaTokens.kt`), Room v4 (explicit migrations), DataStore Preferences, PJSIP `2.18.0` (`app/libs/pjsua2-classes.jar` + `app/src/main/jniLibs/arm64-v8a/{libpjsua2.so,libc++_shared.so}`; static OpenSSL 3.3.2, libopus, WebRTC AEC built in).
 - **Deep Architecture Reference:** Read `HANDOFF.md` for current status and `APP_UNDERSTANDING.md` for historical PJSIP/device debugging context when touching low-level audio or SIP internals.
 
@@ -14,7 +14,7 @@ $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon
 ```
 - **Heap:** `gradle.properties` sets `org.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=1024m`. Do not lower it (512 MiB causes GC thrash during `:app:mergeExtDexDebug`).
-- **Definition of Done:** Never mark code edits complete until `:app:testDebugUnitTest` (currently 42/42 passing) AND `:app:assembleDebug` exit `0`. When asked for an APK deliverable, copy `app\build\outputs\apk\debug\app-debug.apk` to `C:\Users\Roy\Desktop\Voxa-v4.0.1.apk`.
+- **Definition of Done:** Never mark code edits complete until `:app:testDebugUnitTest` (currently 48/48 passing) AND `:app:assembleDebug` exit `0`. When asked for an APK deliverable, copy `app\build\outputs\apk\debug\app-debug.apk` to `C:\Users\Roy\Desktop\Voxa-v4.0.1.apk`.
 
 ## Non-Negotiable Technical Invariants
 

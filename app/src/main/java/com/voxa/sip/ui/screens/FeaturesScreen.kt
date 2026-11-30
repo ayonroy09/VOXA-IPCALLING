@@ -87,7 +87,7 @@ fun FeaturesScreen(
     val features = listOf(
         FeatureGuideItem(
             title = "The New Signal Interface",
-            badge = "New in 4.4",
+            badge = "New in 4.4.1",
             description = "A fresh look built on one design system: a single jade accent on warm neutral surfaces, a labelled navigation dock, wide dialpad tiles with large numbers, and consistent spacing, shapes and motion on every screen.",
             icon = Icons.Default.AutoAwesome,
             accent = VoxaEmerald,
@@ -233,7 +233,7 @@ fun FeaturesScreen(
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = "VOXA 4.4",
+                                        text = "VOXA 4.4.1",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = VoxaEmerald
