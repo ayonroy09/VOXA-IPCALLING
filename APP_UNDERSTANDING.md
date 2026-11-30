@@ -173,9 +173,9 @@ app/schemas/                      # exported Room schemas (keep in VCS)
 - **`ContactsRepository`** — Room contacts with photo URIs.
 - **`BalanceRepository`** — posts credentials ONLY to strictly matched
   AmarIP/WebVoice hosts or a user-configured `https://` URL (zero-leak rule).
-- **`AppDatabase`** — version 3, `exportSchema = true`, explicit
-  `MIGRATION_1_2`/`MIGRATION_2_3`. Add a new `Migration` + bump version;
-  never destructive.
+- **`AppDatabase`** — version 4 (`DATABASE_VERSION`), `exportSchema = true`, explicit
+  `MIGRATION_1_2`/`MIGRATION_2_3`/`MIGRATION_3_4` registered as `MIGRATIONS`. Add a new
+  `Migration` + bump the version; never destructive.
 - **`CryptoHelper`** — AndroidKeyStore AES-256-GCM for stored secrets;
   PBKDF2 + AES-GCM for portable backup payloads.
 - **`TlsCaHelper`** — ensures a system CA bundle PEM for PJSIP TLS

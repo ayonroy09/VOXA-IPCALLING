@@ -43,6 +43,7 @@ import com.voxa.sip.data.model.KeypadDesign
 import com.voxa.sip.ui.theme.ForestGreen
 import com.voxa.sip.ui.theme.GlassMode
 import com.voxa.sip.ui.theme.LocalGlassMode
+import com.voxa.sip.ui.theme.VoxaRadius
 import com.voxa.sip.ui.theme.glass
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -231,22 +232,36 @@ fun DialKeyRounded(
     modifier: Modifier = Modifier
 ) {
     val isGlass = LocalGlassMode.current != GlassMode.None
+    val shape = RoundedCornerShape(VoxaRadius.key)
+    val numeralSize = when {
+        keySize > 76.dp -> 30.sp
+        keySize > 60.dp -> 27.sp
+        else -> 23.sp
+    }
     Box(
         modifier = modifier.height(keySize),
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            shape = CircleShape,
-            color = if (isGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+            shape = shape,
+            color = if (isGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier
-                .size(keySize)
-                .then(if (isGlass) Modifier.glass(CircleShape) else Modifier)
+                .fillMaxWidth()
+                .height(keySize)
+                .then(
+                    if (isGlass) Modifier.glass(shape)
+                    else Modifier.border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f),
+                        shape = shape
+                    )
+                )
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongClick
                 )
         ) {
-            Box(contentAlignment = Alignment.Center) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
@@ -254,19 +269,20 @@ fun DialKeyRounded(
                     Text(
                         text = digit,
                         style = MaterialTheme.typography.displaySmall.copy(
-                            fontWeight = FontWeight.Normal,
-                            fontSize = if (keySize > 70.dp) 38.sp else 32.sp
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = numeralSize,
+                            lineHeight = numeralSize,
+                            letterSpacing = (-0.5).sp
                         ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        lineHeight = if (keySize > 70.dp) 38.sp else 32.sp
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     if (subLabel.isNotBlank() && digit.any { it.isDigit() }) {
                         Text(
                             text = subLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.9f),
-                            fontSize = if (keySize > 70.dp) 14.sp else 12.sp,
-                            lineHeight = if (keySize > 70.dp) 14.sp else 12.sp
+                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = if (keySize > 70.dp) 11.sp else 10.sp,
+                            lineHeight = if (keySize > 70.dp) 14.sp else 13.sp
                         )
                     }
                 }

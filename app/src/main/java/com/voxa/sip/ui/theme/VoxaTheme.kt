@@ -26,71 +26,73 @@ enum class GlassMode { None, Obsidian, Quartz }
 val LocalGlassMode = staticCompositionLocalOf { GlassMode.None }
 val LocalGlassAlpha = staticCompositionLocalOf { 0.65f }
 
-// ── Voxa Palette (Material 3 Expressive — Google Dialer blue) ───────────────
-val VoxaEmerald       = Color(0xFF10B981) // Encrypted / Connected
-val VoxaBlue          = Color(0xFF0B57D0) // Primary action (Google blue)
-val VoxaBlueDark      = Color(0xFFA8C7FA) // Primary action (dark theme)
-val VoxaTeal          = VoxaBlue          // Legacy alias — do not use in new code
-val VoxaAmber         = Color(0xFFF59E0B) // Hold / Unencrypted warning
-val EndRed            = Color(0xFFEF4444) // Hangup / Error
+// ── Voxa "Signal" palette (4.4) — one jade accent on warm ink neutrals ──────
+// Role names below are kept for existing call sites; the hues now come from
+// VoxaSignal, so a screen never needs a literal colour of its own.
+val VoxaEmerald       = Color(0xFF0E9F76) // Encrypted / Connected
+val VoxaBlue          = VoxaSignal.jade   // Primary action (legacy name)
+val VoxaBlueDark      = VoxaSignal.jadeDark
+val VoxaTeal          = VoxaSignal.jadeDark
+val VoxaAmber         = VoxaSignal.amber  // Hold / Unencrypted warning
+val EndRed            = VoxaSignal.coral  // Hangup / Error
 val ForestGreen       = VoxaEmerald       // Alias for existing components
-val SageBackground    = Color(0xFFF7F9FD)
-val MintSurface       = Color(0xFFFFFFFF)
-val DarkForest        = Color(0xFF064E3B)
-val GrayText          = Color(0xFF5A6B7B)
-val OutlineGreen      = Color(0xFFCBD5E1)
-val OnSageText        = Color(0xFF0F172A)
+val SageBackground    = VoxaSignal.paper
+val MintSurface       = VoxaSignal.paperSurface
+val DarkForest        = VoxaSignal.jadeContainerDark
+val GrayText          = VoxaSignal.inkMuted
+val OutlineGreen      = VoxaSignal.hairline
+val OnSageText        = VoxaSignal.ink
 
 private val LightColors = lightColorScheme(
-    primary            = VoxaBlue,
+    primary            = VoxaSignal.jade,
     onPrimary          = Color.White,
-    primaryContainer   = Color(0xFFD3E3FD),
-    onPrimaryContainer = Color(0xFF041E49),
+    primaryContainer   = VoxaSignal.jadeContainer,
+    onPrimaryContainer = VoxaSignal.onJadeContainer,
     secondary          = VoxaEmerald,
     onSecondary        = Color.White,
-    secondaryContainer = Color(0xFFD1FAE5),
-    onSecondaryContainer = Color(0xFF064E3B),
-    background         = SageBackground,
-    onBackground       = OnSageText,
-    surface            = MintSurface,
-    onSurface          = OnSageText,
-    surfaceVariant     = Color(0xFFE8EEF5),
-    onSurfaceVariant   = GrayText,
-    surfaceContainerLowest  = Color(0xFFFFFFFF),
-    surfaceContainerLow     = Color(0xFFF8FAFC),
-    surfaceContainer        = Color(0xFFF1F5F9),
-    surfaceContainerHigh    = Color(0xFFE8EEF5),
-    surfaceContainerHighest = Color(0xFFE2E8F0),
-    outline            = OutlineGreen,
-    outlineVariant     = Color(0xFFCBD5E1),
-    error              = EndRed,
+    secondaryContainer = Color(0xFFD6F3E7),
+    onSecondaryContainer = VoxaSignal.onJadeContainer,
+    background         = VoxaSignal.paper,
+    onBackground       = VoxaSignal.ink,
+    surface            = VoxaSignal.paperSurface,
+    onSurface          = VoxaSignal.ink,
+    surfaceVariant     = VoxaSignal.paperMid,
+    onSurfaceVariant   = VoxaSignal.inkMuted,
+    surfaceContainerLowest  = VoxaSignal.paperSurface,
+    surfaceContainerLow     = VoxaSignal.paperLow,
+    surfaceContainer        = VoxaSignal.paperMid,
+    surfaceContainerHigh    = VoxaSignal.paperHigh,
+    surfaceContainerHighest = VoxaSignal.paperHighest,
+    outline            = VoxaSignal.hairline,
+    outlineVariant     = VoxaSignal.paperHighest,
+    error              = VoxaSignal.coral,
     onError            = Color.White,
 )
 
 val DarkColors = darkColorScheme(
-    primary            = VoxaBlueDark,
-    onPrimary          = Color(0xFF062E6F),
-    primaryContainer   = Color(0xFF0842A0),
-    onPrimaryContainer = Color(0xFFD3E3FD),
-    secondary          = VoxaEmerald,
-    onSecondary        = Color(0xFF00291B),
-    secondaryContainer = Color(0xFF0A3A2B),
-    onSecondaryContainer = Color(0xFFA7F3D0),
-    background         = Color(0xFF090C10),
-    onBackground       = Color(0xFFF3F6FA),
-    surface            = Color(0xFF11161D),
-    onSurface          = Color(0xFFF3F6FA),
-    surfaceVariant     = Color(0xFF18202B),
-    onSurfaceVariant   = Color(0xFF94A3B8),
-    surfaceContainerLowest  = Color(0xFF090C10),
-    surfaceContainerLow     = Color(0xFF0F141B),
-    surfaceContainer        = Color(0xFF141B24),
-    surfaceContainerHigh    = Color(0xFF1A2330),
-    surfaceContainerHighest = Color(0xFF222D3D),
-    outline            = Color(0xFF2B3A4D),
-    outlineVariant     = Color(0xFF1F2B3A),
-    error              = EndRed,
-    onError            = Color.White,
+    primary            = VoxaSignal.jadeDark,
+    onPrimary          = Color(0xFF04251A),
+    primaryContainer   = VoxaSignal.jadeContainerDark,
+    onPrimaryContainer = VoxaSignal.onJadeContainerDark,
+    secondary          = VoxaSignal.jadeDark,
+    onSecondary        = Color(0xFF04251A),
+    secondaryContainer = VoxaSignal.jadeContainerDark,
+    onSecondaryContainer = VoxaSignal.onJadeContainerDark,
+    background         = VoxaSignal.night,
+    onBackground       = VoxaSignal.chalk,
+    surface            = VoxaSignal.nightSurface,
+    onSurface          = VoxaSignal.chalk,
+    surfaceVariant     = VoxaSignal.nightMid,
+    onSurfaceVariant   = VoxaSignal.chalkMuted,
+    surfaceContainerLowest  = VoxaSignal.night,
+    surfaceContainerLow     = VoxaSignal.nightLow,
+    surfaceContainer        = VoxaSignal.nightMid,
+    surfaceContainerHigh    = VoxaSignal.nightHigh,
+    surfaceContainerHighest = VoxaSignal.nightHighest,
+    outline            = VoxaSignal.nightHairline,
+    outlineVariant     = VoxaSignal.nightHigh,
+    error              = VoxaSignal.coralDark,
+    onError            = Color(0xFF3B0705),
 )
 
 // Quartz: Light Glass
@@ -216,11 +218,11 @@ fun GlassBackground(mode: GlassMode) {
 
     val baseBrush = if (obsidian) {
         Brush.linearGradient(
-            0f to Color(0xFF070B10), 0.5f to Color(0xFF0B131B), 1f to Color(0xFF070B10)
+            0f to VoxaSignal.night, 0.5f to VoxaSignal.nightSurface, 1f to VoxaSignal.night
         )
     } else {
         Brush.linearGradient(
-            0f to Color(0xFFF2F5F9), 0.5f to Color(0xFFE5ECF4), 1f to Color(0xFFF2F5F9)
+            0f to VoxaSignal.paper, 0.5f to VoxaSignal.paperMid, 1f to VoxaSignal.paper
         )
     }
     Box(modifier = Modifier.fillMaxSize().background(baseBrush))

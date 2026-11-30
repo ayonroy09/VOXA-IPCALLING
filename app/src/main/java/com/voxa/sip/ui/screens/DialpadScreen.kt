@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -35,6 +36,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -69,6 +71,7 @@ import com.voxa.sip.ui.screens.dialpad.DialpadKeypad
 import com.voxa.sip.ui.screens.dialpad.SuggestedContactRow
 import com.voxa.sip.ui.screens.dialpad.T9_MAP
 import com.voxa.sip.ui.theme.ForestGreen
+import com.voxa.sip.ui.theme.VoxaRadius
 import kotlinx.coroutines.awaitCancellation
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
@@ -579,21 +582,32 @@ fun DialpadScreen(
                     if (keypadDesign != KeypadDesign.Ring) {
                         Spacer(Modifier.height(12.dp))
 
-                        Box(
-                            contentAlignment = Alignment.Center,
+                        Surface(
+                            onClick = callAction,
+                            shape = RoundedCornerShape(VoxaRadius.pill),
+                            color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
-                                .width(if (isWide) 220.dp else 156.dp)
-                                .height(if (isWide) 68.dp else 60.dp)
-                                .clip(CircleShape)
-                                .background(ForestGreen)
-                                .clickableWithRipple(onClick = callAction)
+                                .width(if (isWide) 260.dp else 208.dp)
+                                .height(64.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Call,
-                                contentDescription = "Call",
-                                tint = Color.White,
-                                modifier = Modifier.size(if (isWide) 32.dp else 28.dp)
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Call,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = "Call",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
                         }
                     }
 

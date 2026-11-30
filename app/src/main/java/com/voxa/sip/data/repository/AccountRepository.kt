@@ -3,9 +3,11 @@ package com.voxa.sip.data.repository
 import android.content.ContentResolver
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.google.gson.Gson
@@ -29,6 +31,7 @@ import com.voxa.sip.data.model.TurnTransport
 import com.voxa.sip.util.CryptoHelper
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -36,7 +39,12 @@ import kotlinx.coroutines.flow.map
 import java.lang.reflect.Type
 import java.util.UUID
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "voxa_accounts")
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "voxa_accounts",
+    // Without this, a corrupt preferences file throws CorruptionException on every
+    // read, so the app crashed on launch until it was reinstalled.
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+)
 
 class AccountRepository(private val context: Context) {
 
@@ -141,13 +149,21 @@ class AccountRepository(private val context: Context) {
      * (never on transient registration status ticks). Prevents idle battery churn.
      */
     val savedAccounts: Flow<List<SipAccount>> = context.dataStore.data
+        .catch { e ->
+            android.util.Log.e("AccountRepo", "Failed to read stored accounts: ${e.message}", e)
+            emit(emptyPreferences())
+        }
         .map { prefs -> prefs[accountsKey] ?: "" }
         .distinctUntilChanged()
         .map { json ->
             if (json.isBlank()) return@map emptyList()
-            val type = object : TypeToken<List<SipAccount>>() {}.type
-            val list: List<SipAccount> = gson.fromJson(json, type) ?: emptyList()
-            list.map { unsecureAccount(it) }
+            val parsed = runCatching {
+                val type = object : TypeToken<List<SipAccount>>() {}.type
+                gson.fromJson<List<SipAccount>>(json, type)
+            }.onFailure { e ->
+                android.util.Log.e("AccountRepo", "Stored account list is unreadable: ${e.message}", e)
+            }.getOrNull() ?: emptyList()
+            parsed.map { unsecureAccount(it) }
         }
 
     val accounts: Flow<List<SipAccount>> = combine(

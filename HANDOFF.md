@@ -1,8 +1,54 @@
-# Voxa v4.2.2 — Agent Handoff Summary
+# Voxa v4.4.0 — Agent Handoff Summary
 
-**Last Verified Build:** see the release for v4.2.2 (`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease`)
+**Last Verified Build:** see the release for v4.4.0 (`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease`)
 **Compiled APK:** `app/build/outputs/apk/release/app-release.apk` (`:app:assembleRelease`)
-**Package / Version:** `com.voxa.sip` — `versionCode 422`, `versionName "4.2.2"`
+**Package / Version:** `com.voxa.sip` — `versionCode 440`, `versionName "4.4.0"`
+
+---
+
+## Session: "Signal" redesign → 4.4.0 (2026-11-30)
+
+4.3.1 was folded into 4.4.0 and never shipped on its own: the release carries both the
+design rebuild and the crash fix below.
+
+- New token layer `ui/theme/VoxaTokens.kt` (`VoxaSpace`, `VoxaRadius`, `VoxaElevation`,
+  `VoxaMotion`, `VoxaSignal`). Palette moved from Google blue to one jade accent on warm ink
+  neutrals; `VoxaBlue` / `VoxaTeal` remain as aliases so older call sites inherit the accent.
+- `VoxaTypography.kt`: display sizes up (52/40 sp) with tighter tracking; `VoxaShapes` now
+  maps to the radius tokens.
+- `FloatingPillNavBar.kt`: full-width labelled dock (Recents / Keypad / Contacts) plus a
+  detached menu key; jade capsule indicator slides with the pager.
+- `DialpadKeypad.kt`: rounded style is now a wide squircle tile with a large tabular numeral
+  and a spaced letter row; `DialpadScreen.kt`: the call action is a labelled jade bar.
+- Screens still hold some literal colours (e.g. `FeaturesScreen`, `CallStatus`) — migrate them
+  to `MaterialTheme.colorScheme` / `VoxaSignal` as they are touched.
+
+---
+
+## Session: Startup / random crashes (2026-11-30)
+
+Reported after the 4.3.0 update as random crashes and the app closing by itself.
+
+- **The 2 -> 3 Room migration never created the `contacts` table.** Room validates every
+  entity after a migration, so an install upgrading from database version 2 threw
+  `IllegalStateException` on the first database access (contacts sync at launch) and died.
+  `AppDatabase.contactsMigrationStatements()` now creates the table, and rebuilds it if a
+  half-built copy exists. `MigrationDdl` holds the DDL for every entity table so a future
+  entity cannot ship without one; `VoxaPhase2Test` checks it against the exported schema.
+- **Installs already stamped at database version 3 never re-ran that migration**, so they kept
+  crashing even with the DDL fix. The database is now version 4 (`DATABASE_VERSION`) with
+  `MIGRATION_3_4` running the same idempotent repair, and `AppDatabase.MIGRATIONS` is
+  registered as one array; a test asserts a migration exists for every step 1..4.
+- **Type converter was not total.** `Converters.toStringList` returned null (Room then threw
+  "Expected NON-NULL") and threw `JsonSyntaxException` on legacy rows that stored a raw
+  number; it now always returns a list and keeps such a value as the single number.
+- **Native use-after-free on PJSIP 2.18.** `adm.enumDev2().get(i).name` read a non-owning
+  view into a vector that GC could free first (SIGSEGV). The vectors are now held and
+  `delete()`d explicitly (`SipEngine.probeCallAudioLevels`, `repairCallAudio`).
+- **Repository reads/writes no longer kill the process**: `CallLogRepository`,
+  `ContactsRepository` and `savedAccounts` catch database/parse failures (log + empty list)
+  instead of throwing inside an eagerly collected ViewModel flow, and the DataStore has a
+  `ReplaceFileCorruptionHandler` so a corrupt preferences file cannot crash-loop the app.
 
 ---
 

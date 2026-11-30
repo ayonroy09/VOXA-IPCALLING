@@ -10,6 +10,7 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.provider.ContactsContract
 import com.voxa.sip.data.local.AppDatabase
+import kotlinx.coroutines.flow.catch
 import com.voxa.sip.data.local.ContactEntity
 import com.voxa.sip.data.model.Contact
 import androidx.core.net.toUri
@@ -46,12 +47,20 @@ class ContactsRepository(private val context: Context) {
 
     private val contactDao = AppDatabase.getDatabase(context).contactDao()
 
+    // A failed database open or read (broken migration, corrupt row) used to throw
+    // inside the collector and kill the app; an empty list is the safe fallback.
     val allContacts: Flow<List<Contact>> = contactDao.getAllContacts().map { entities ->
         entities.map { it.toContact() }
+    }.catch { e ->
+        android.util.Log.e("ContactsRepo", "Failed to read contacts: ${e.message}", e)
+        emit(emptyList())
     }
 
     val favoriteContacts: Flow<List<Contact>> = contactDao.getFavoriteContacts().map { entities ->
         entities.map { it.toContact() }
+    }.catch { e ->
+        android.util.Log.e("ContactsRepo", "Failed to read favorite contacts: ${e.message}", e)
+        emit(emptyList())
     }
 
     init {
@@ -316,23 +325,34 @@ class ContactsRepository(private val context: Context) {
     suspend fun getContacts(query: String? = null): List<Contact> = withContext(Dispatchers.IO) {
         // Read from the local cache (Room) instead of querying the provider,
         // to avoid loading from the contacts provider on every call/search.
-        var entities = if (query.isNullOrBlank()) {
-            contactDao.getAllContacts().first()
-        } else {
-            contactDao.searchContacts("%$query%").first()
-        }
-        if (entities.isEmpty() && query.isNullOrBlank()) {
-            // Cold cache — populate once from the provider so lookups
-            // (e.g. incoming call name resolution) still work on first run.
-            syncContacts()
-            entities = contactDao.getAllContacts().first()
+        val entities = try {
+            var current = if (query.isNullOrBlank()) {
+                contactDao.getAllContacts().first()
+            } else {
+                contactDao.searchContacts("%$query%").first()
+            }
+            if (current.isEmpty() && query.isNullOrBlank()) {
+                // Cold cache — populate once from the provider so lookups
+                // (e.g. incoming call name resolution) still work on first run.
+                syncContacts()
+                current = contactDao.getAllContacts().first()
+            }
+            current
+        } catch (e: Exception) {
+            android.util.Log.e("ContactsRepo", "Failed to read contacts: ${e.message}", e)
+            emptyList()
         }
         entities.map { it.toContact() }
     }
 
     suspend fun toggleFavorite(contactId: String, isFavorite: Boolean) = withContext(Dispatchers.IO) {
         // Local DB is the source of truth so favorites survive refreshes.
-        contactDao.updateFavorite(contactId, isFavorite)
+        try {
+            contactDao.updateFavorite(contactId, isFavorite)
+        } catch (e: Exception) {
+            android.util.Log.e("ContactsRepo", "Failed to save favorite $contactId: ${e.message}", e)
+            return@withContext
+        }
         // Best-effort mirror to the device contacts provider (WRITE_CONTACTS).
         try {
             if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.WRITE_CONTACTS)

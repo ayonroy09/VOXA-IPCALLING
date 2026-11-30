@@ -1463,7 +1463,16 @@ object SipEngine {
                     val captureMedia = adm.captureDevMedia
                     val devIndex = adm.captureDev
                     val devName = try {
-                        adm.enumDev2().get(devIndex)?.name ?: ""
+                        // The device list owns the AudioDevInfo entries, and pjsua2
+                        // hands out non-owning views of them: the vector must stay
+                        // alive while its entries are read, or GC can free the native
+                        // memory first and the process dies with a SIGSEGV.
+                        val devs = adm.enumDev2()
+                        try {
+                            devs.get(devIndex)?.name ?: ""
+                        } finally {
+                            runCatching { devs.delete() }
+                        }
                     } catch (_: Throwable) {
                         ""
                     }
@@ -1500,21 +1509,25 @@ object SipEngine {
                     val adm = endpoint?.audDevManager() ?: return@synchronized "no audio device manager"
                     val current = adm.captureDev
                     var target = -1
+                    var targetName: String? = null
                     if (alternateCaptureDevice) {
+                        // Entries are non-owning views into the vector: read them while it
+                        // is alive, then free it explicitly (see probeCallAudioLevels).
                         val devs = adm.enumDev2()
-                        for (i in 0 until devs.size) {
-                            val info = try { devs.get(i) } catch (_: Throwable) { null } ?: continue
-                            if (info.inputCount > 0 && i != current) {
-                                target = i
-                                break
+                        try {
+                            for (i in 0 until devs.size) {
+                                val info = try { devs.get(i) } catch (_: Throwable) { null } ?: continue
+                                if (info.inputCount > 0 && i != current) {
+                                    target = i
+                                    targetName = info.name
+                                    break
+                                }
                             }
+                        } finally {
+                            runCatching { devs.delete() }
                         }
                     }
-                    val name = if (target >= 0) {
-                        try { adm.enumDev2().get(target).name } catch (_: Throwable) { "#$target" }
-                    } else {
-                        "auto"
-                    }
+                    val name = if (target >= 0) targetName ?: "#$target" else "auto"
                     adm.setCaptureDev(target)
                     rebridgeLocked(callId)
                     "capture device=$name (id=$target, was $current), bridges re-established"

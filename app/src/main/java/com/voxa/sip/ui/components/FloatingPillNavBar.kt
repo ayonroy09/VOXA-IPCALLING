@@ -1,5 +1,7 @@
 package com.voxa.sip.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -7,6 +9,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,26 +31,34 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import com.voxa.sip.NavDest
 import com.voxa.sip.data.model.CallSession
 import com.voxa.sip.data.model.CallState
 import com.voxa.sip.ui.theme.GlassMode
 import com.voxa.sip.ui.theme.LocalGlassMode
+import com.voxa.sip.ui.theme.VoxaMotion
+import com.voxa.sip.ui.theme.VoxaRadius
+import com.voxa.sip.ui.theme.VoxaSignal
+import com.voxa.sip.ui.theme.VoxaSpace
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -57,6 +68,11 @@ data class PillNavItem(
     val route: String
 )
 
+/**
+ * The 4.4 navigation dock: three labelled tabs in one full-width surface plus a
+ * detached menu key. The active tab is a jade capsule that slides with the
+ * pager, so the destination is always readable as text and not only as an icon.
+ */
 @Composable
 fun FloatingPillNavBar(
     navController: NavController,
@@ -87,73 +103,77 @@ fun FloatingPillNavBar(
     val isGlass = glassMode != GlassMode.None
     val isQuartz = glassMode == GlassMode.Quartz
 
-    val containerShape = RoundedCornerShape(30.dp)
-    val containerBgColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f)
-    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val dockShape = RoundedCornerShape(26.dp)
+    val dockHeight = 62.dp
+    val dockBg = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f)
+    val dockBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
 
     val glassBackground = when {
-        isQuartz -> Brush.verticalGradient(listOf(Color(0xEBFFFFFF), Color(0xD4F1F5F9)))
-        isGlass -> Brush.verticalGradient(listOf(Color(0xE01F2937), Color(0xCC111827)))
+        isQuartz -> Brush.verticalGradient(listOf(Color(0xEBFFFFFF), Color(0xD4EFEFE7)))
+        isGlass -> Brush.verticalGradient(listOf(Color(0xE0151D1A), Color(0xCC0C1211)))
         else -> null
     }
     val glassBorder = when {
         isQuartz -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.95f), Color.Black.copy(alpha = 0.12f)))
-        isGlass -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.38f), Color.White.copy(alpha = 0.10f)))
+        isGlass -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.08f)))
         else -> null
     }
 
     val activeIndicatorBg = when {
-        isQuartz -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-        isGlass -> Color.White.copy(alpha = 0.22f)
+        isQuartz -> MaterialTheme.colorScheme.primaryContainer
+        isGlass -> VoxaSignal.jadeDark.copy(alpha = 0.22f)
         else -> MaterialTheme.colorScheme.primaryContainer
     }
     val activeContentColor = when {
-        isQuartz -> MaterialTheme.colorScheme.primary
-        isGlass -> Color.White
+        isQuartz -> MaterialTheme.colorScheme.onPrimaryContainer
+        isGlass -> VoxaSignal.jadeDark
         else -> MaterialTheme.colorScheme.onPrimaryContainer
     }
     val inactiveContentColor = when {
-        isQuartz -> Color.Black.copy(alpha = 0.55f)
-        isGlass -> Color.White.copy(alpha = 0.62f)
+        isQuartz -> Color.Black.copy(alpha = 0.58f)
+        isGlass -> Color.White.copy(alpha = 0.66f)
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     val scrollPosition = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 2f)
+    val indicatorOffset by animateFloatAsState(
+        targetValue = scrollPosition,
+        animationSpec = tween(durationMillis = VoxaMotion.base),
+        label = "navIndicator"
+    )
 
-    // Centered Row prevents hardcoded-offset clipping/overlap on narrow or split screens
     Row(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            .padding(horizontal = VoxaSpace.lg, vertical = VoxaSpace.sm),
+        horizontalArrangement = Arrangement.spacedBy(VoxaSpace.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 1. Material 3 Expressive Floating Navigation Dock Pill
         Surface(
             modifier = Modifier
-                .width(204.dp)
-                .height(58.dp)
+                .weight(1f)
+                .height(dockHeight)
                 .shadow(
-                    elevation = if (isGlass) 14.dp else 10.dp,
-                    shape = containerShape,
-                    ambientColor = Color.Black.copy(alpha = 0.18f),
-                    spotColor = Color.Black.copy(alpha = 0.22f)
+                    elevation = if (isGlass) 14.dp else 8.dp,
+                    shape = dockShape,
+                    ambientColor = Color.Black.copy(alpha = 0.16f),
+                    spotColor = Color.Black.copy(alpha = 0.20f)
                 )
                 .then(
                     if (isGlass) {
                         Modifier
-                            .clip(containerShape)
+                            .clip(dockShape)
                             .background(glassBackground!!)
-                            .border(1.dp, glassBorder!!, containerShape)
+                            .border(1.dp, glassBorder!!, dockShape)
                     } else {
                         Modifier
-                            .clip(containerShape)
-                            .background(containerBgColor)
-                            .border(1.dp, borderColor, containerShape)
+                            .clip(dockShape)
+                            .background(dockBg)
+                            .border(1.dp, dockBorder, dockShape)
                     }
                 ),
-            shape = containerShape,
+            shape = dockShape,
             color = Color.Transparent,
             tonalElevation = 0.dp
         ) {
@@ -163,14 +183,14 @@ fun FloatingPillNavBar(
                     .padding(5.dp)
             ) {
                 val tabWidth = maxWidth / 3f
+                val capsule = RoundedCornerShape(21.dp)
 
-                // Sliding Expressive Capsule Indicator
                 Box(
                     modifier = Modifier
-                        .offset(x = tabWidth * scrollPosition)
-                        .width(tabWidth)
+                        .offset(x = tabWidth * indicatorOffset + 2.dp)
+                        .width(tabWidth - 4.dp)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(24.dp))
+                        .clip(capsule)
                         .background(activeIndicatorBg)
                 )
 
@@ -182,28 +202,42 @@ fun FloatingPillNavBar(
                         val distance = abs(scrollPosition - index.toFloat()).coerceIn(0f, 1f)
                         val progress = 1f - distance
                         val contentColor = lerp(inactiveContentColor, activeContentColor, progress)
-                        val iconSize = (21f + 3f * progress).dp
+                        val iconSize = (19f + 2f * progress).dp
+                        val labelAlpha = 0.62f + 0.38f * progress
 
-                        Box(
+                        Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .clip(RoundedCornerShape(24.dp))
+                                .clip(capsule)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
-                                    indication = ripple(bounded = true, radius = 28.dp)
+                                    indication = ripple(bounded = true, radius = 26.dp)
                                 ) {
-                                    coroutineScope.launch {
-                                        pagerState.animateScrollToPage(index)
+                                    if (pagerState.currentPage != index) {
+                                        coroutineScope.launch { pagerState.animateScrollToPage(index) }
                                     }
                                 },
-                            contentAlignment = Alignment.Center
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
                             Icon(
                                 imageVector = item.icon,
-                                contentDescription = item.title,
+                                contentDescription = null,
                                 tint = contentColor,
                                 modifier = Modifier.size(iconSize)
+                            )
+                            Text(
+                                text = item.title,
+                                color = contentColor,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (index == pagerState.currentPage) FontWeight.Bold else FontWeight.Medium,
+                                    letterSpacing = 0.2.sp
+                                ),
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .padding(top = 1.dp)
+                                    .alpha(labelAlpha)
                             )
                         }
                     }
@@ -211,16 +245,15 @@ fun FloatingPillNavBar(
             }
         }
 
-        // 2. Expressive Detached Circular Menu Button
         Surface(
             onClick = onOpenMenu,
             modifier = Modifier
-                .size(58.dp)
+                .size(dockHeight, dockHeight)
                 .shadow(
-                    elevation = if (isGlass) 14.dp else 10.dp,
+                    elevation = if (isGlass) 14.dp else 8.dp,
                     shape = CircleShape,
-                    ambientColor = Color.Black.copy(alpha = 0.18f),
-                    spotColor = Color.Black.copy(alpha = 0.22f)
+                    ambientColor = Color.Black.copy(alpha = 0.16f),
+                    spotColor = Color.Black.copy(alpha = 0.20f)
                 )
                 .then(
                     if (isGlass) {
@@ -231,8 +264,8 @@ fun FloatingPillNavBar(
                     } else {
                         Modifier
                             .clip(CircleShape)
-                            .background(containerBgColor)
-                            .border(1.dp, borderColor, CircleShape)
+                            .background(dockBg)
+                            .border(1.dp, dockBorder, CircleShape)
                     }
                 ),
             shape = CircleShape,
@@ -244,7 +277,7 @@ fun FloatingPillNavBar(
                     imageVector = Icons.Default.Menu,
                     contentDescription = "Menu",
                     tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(23.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }

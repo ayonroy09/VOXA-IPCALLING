@@ -12,15 +12,15 @@ import androidx.compose.ui.unit.sp
 val VoxaTypography = Typography(
     displayLarge = TextStyle(
         fontWeight = FontWeight.Bold,
-        fontSize = 48.sp,
-        lineHeight = 54.sp,
-        letterSpacing = (-1.2).sp,
+        fontSize = 52.sp,
+        lineHeight = 56.sp,
+        letterSpacing = (-1.6).sp,
     ),
     displayMedium = TextStyle(
         fontWeight = FontWeight.Bold,
-        fontSize = 38.sp,
+        fontSize = 40.sp,
         lineHeight = 44.sp,
-        letterSpacing = (-0.8).sp,
+        letterSpacing = (-1.1).sp,
     ),
     displaySmall = TextStyle(
         fontWeight = FontWeight.SemiBold,
@@ -97,11 +97,11 @@ val VoxaTypography = Typography(
     ),
 )
 
-// Material 3 Expressive generous corner radii
+// Corner radii come from the design tokens (two levels + sheet + pill)
 val VoxaShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small      = RoundedCornerShape(14.dp),
-    medium     = RoundedCornerShape(20.dp),
-    large      = RoundedCornerShape(26.dp),
-    extraLarge = RoundedCornerShape(32.dp),
+    extraSmall = RoundedCornerShape(VoxaRadius.field),
+    small      = RoundedCornerShape(VoxaRadius.field),
+    medium     = RoundedCornerShape(VoxaRadius.key),
+    large      = RoundedCornerShape(VoxaRadius.card),
+    extraLarge = RoundedCornerShape(VoxaRadius.sheet),
 )

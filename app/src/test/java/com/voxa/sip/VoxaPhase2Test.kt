@@ -1,5 +1,10 @@
 package com.voxa.sip
 
+import com.google.gson.JsonParser
+import com.voxa.sip.data.local.AppDatabase
+import com.voxa.sip.data.local.Converters
+import com.voxa.sip.data.local.DATABASE_VERSION
+import com.voxa.sip.data.local.MigrationDdl
 import com.voxa.sip.data.model.CallIntegrationMode
 import com.voxa.sip.data.model.EncryptionLevel
 import com.voxa.sip.data.model.RedirectionBehavior
@@ -14,6 +19,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+import java.io.File
 
 class VoxaPhase2Test {
 
@@ -179,5 +186,148 @@ class VoxaPhase2Test {
 
         // Unknown state (missing permission / no default) -> never warn.
         assertFalse(TelecomHelper.shouldWarnSimIsDefault(systemAccountEnabled = true, isVoxaDefault = null))
+    }
+
+    // --- Regression: database migration / crash fixes (4.3.1) ---
+
+    /**
+     * Upgrading from database version 2 to 3 must create the `contacts` table. The
+     * migration used to skip it, so Room's post-migration schema validation threw and
+     * the app died on every launch after an update.
+     */
+    @Test
+    fun contactsTableIsCreatedWhenUpgradingFromDatabaseVersionTwo() {
+        assertEquals(
+            listOf(MigrationDdl.CREATE_CONTACTS),
+            AppDatabase.contactsMigrationStatements(emptySet())
+        )
+
+        // A half-built table cannot be repaired with ALTER TABLE (it has no primary
+        // key), so it is rebuilt; the repository re-syncs it from the address book.
+        assertEquals(
+            listOf("DROP TABLE IF EXISTS `contacts`", MigrationDdl.CREATE_CONTACTS),
+            AppDatabase.contactsMigrationStatements(setOf("id", "name"))
+        )
+
+        // Already correct: running the migration again must not touch user favorites.
+        assertTrue(
+            AppDatabase.contactsMigrationStatements(MigrationDdl.CONTACTS_COLUMNS).isEmpty()
+        )
+    }
+
+    /**
+     * Every entity Room validates after a migration must have DDL that matches the
+     * exported schema exactly, so a future entity or column cannot ship without one.
+     */
+    @Test
+    fun everyEntityTableIsCreatedByMigrationDdlAndMatchesSchema() {
+        val schemaFile = latestExportedSchema()
+        assertTrue("Exported Room schema not found", schemaFile != null)
+        val database = JsonParser.parseString(schemaFile!!.readText())
+            .asJsonObject["database"].asJsonObject
+        assertEquals("Exported schema version", DATABASE_VERSION, database["version"].asInt)
+        val entities = database["entities"].asJsonArray
+
+        entities.forEach { element ->
+            val entity = element.asJsonObject
+            val table = entity["tableName"].asString
+            val ddl: String = MigrationDdl.tables[table]
+                ?: throw AssertionError("No migration DDL for entity table `$table`")
+
+            val ddlColumns = parseCreateTableColumns(ddl)
+            entity["fields"].asJsonArray.forEach { fieldElement ->
+                val field = fieldElement.asJsonObject
+                val column = field["columnName"].asString
+                val affinity = field["affinity"].asString
+                val notNull = field["notNull"]?.asBoolean ?: false
+                val actual = ddlColumns[column]
+                assertTrue("Migration DDL for `$table` is missing column `$column`", actual != null)
+                assertEquals("Affinity of `$table`.`$column`", affinity, actual!!.first)
+                assertEquals("NOT NULL of `$table`.`$column`", notNull, actual.second)
+            }
+
+            val primaryKey = entity["primaryKey"].asJsonObject["columnNames"].asJsonArray
+            primaryKey.forEach { key ->
+                assertTrue(
+                    "Migration DDL for `$table` is missing PRIMARY KEY(`${key.asString}`)",
+                    ddl.contains("PRIMARY KEY(`${key.asString}`)")
+                )
+            }
+        }
+    }
+
+    /**
+     * Installs that already ran the broken 2 -> 3 migration are stamped at version 3
+     * with no `contacts` table. They never re-run that migration, so only a version
+     * bump repairs them: 3 -> 4 must exist and must be joined to every other step.
+     */
+    @Test
+    fun contactsTableIsRepairedForInstallationsAlreadyOnDatabaseVersionThree() {
+        val steps = AppDatabase.MIGRATIONS.map { it.startVersion to it.endVersion }.sortedBy { it.first }
+        assertEquals(
+            "Every upgrade step from 1 to $DATABASE_VERSION needs a migration",
+            (1 until DATABASE_VERSION).map { it to it + 1 },
+            steps
+        )
+
+        // What the 3 -> 4 step does to a database that is missing the table.
+        assertEquals(
+            listOf(MigrationDdl.CREATE_CONTACTS),
+            AppDatabase.contactsMigrationStatements(emptySet())
+        )
+        // And to a v2-era call log that predates the disconnect columns.
+        assertEquals(
+            listOf(
+                "ALTER TABLE `call_logs` ADD COLUMN `disconnectCode` INTEGER",
+                "ALTER TABLE `call_logs` ADD COLUMN `disconnectReason` TEXT"
+            ),
+            AppDatabase.callLogsMigrationStatements(setOf("id", "accountId"))
+        )
+        assertTrue(
+            AppDatabase.callLogsMigrationStatements(
+                setOf("id", "disconnectCode", "disconnectReason")
+            ).isEmpty()
+        )
+    }
+
+    private fun latestExportedSchema(): File? {
+        val dir = listOf(
+            "schemas/com.voxa.sip.data.local.AppDatabase",
+            "app/schemas/com.voxa.sip.data.local.AppDatabase"
+        ).map(::File).firstOrNull { it.isDirectory } ?: return null
+        return dir.listFiles { file -> file.name.endsWith(".json") }
+            ?.maxByOrNull { it.name.removeSuffix(".json").toIntOrNull() ?: 0 }
+    }
+
+    private fun parseCreateTableColumns(ddl: String): Map<String, Pair<String, Boolean>> {
+        val columnPattern = Regex("`([A-Za-z0-9_]+)`\\s+(TEXT|INTEGER|REAL|BLOB)(\\s+NOT NULL)?")
+        return columnPattern.findAll(ddl).associate { match ->
+            val column = match.groups[1]?.value ?: ""
+            val affinity = match.groups[2]?.value ?: ""
+            val notNull = match.groups[3] != null
+            column to (affinity to notNull)
+        }
+    }
+
+    /**
+     * Reading a contact row must never throw: legacy rows stored a raw number instead
+     * of a JSON list, and a corrupt row used to crash the contacts query.
+     */
+    @Test
+    fun contactNumbersConverterNeverThrowsOnLegacyOrCorruptRows() {
+        val converters = Converters()
+
+        assertEquals(emptyList<String>(), converters.toStringList(null))
+        assertEquals(emptyList<String>(), converters.toStringList(""))
+        assertEquals(emptyList<String>(), converters.toStringList("   "))
+        assertEquals(emptyList<String>(), converters.toStringList("null"))
+        assertEquals(emptyList<String>(), converters.toStringList("{\"bad\":"))
+
+        // Rows written by older builds kept a single raw number.
+        assertEquals(listOf("01729979896"), converters.toStringList("01729979896"))
+
+        val numbers = listOf("+8801712345678", "01898765432")
+        assertEquals(numbers, converters.toStringList(converters.fromStringList(numbers)))
+        assertEquals("[]", converters.fromStringList(null))
     }
 }

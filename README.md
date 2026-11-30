@@ -1,4 +1,4 @@
-# Voxa — Encrypted Native SIP Softphone for Android (v4.3.0)
+# Voxa — Encrypted Native SIP Softphone for Android (v4.4.0)
 
 Voxa is a privacy-first, battery-optimized SIP/VoIP softphone for Android built with **Kotlin**, **Jetpack Compose (Material 3 Expressive)**, **Android Telecom**, and **PJSIP 2.18**. It supports multiple SIP providers, TLS-secured registration, SDES-SRTP encrypted calls, Google Push (FCM)-style keep-alive via `SipPushManager`, and a fully native Material 3 Expressive interface — no webviews, no ads, no telemetry.
 
@@ -30,8 +30,11 @@ Voxa is engineered for near-zero idle drain:
 - **No polling loops** — registration retries use exponential backoff; server heartbeats use Doze-aware `AlarmManager.setAndAllowWhileIdle`; push wakeups are event-driven.
 - **`BootReceiver`** restores service after reboot without keeping the device awake.
 
-### Material 3 Expressive UI
-- Adaptive themes (including a full `ThemeSettingsScreen`), dialpad styles, floating pill navigation bar, animated status indicators.
+### "Signal" design system (Material 3 Expressive)
+- One token layer (`ui/theme/VoxaTokens.kt`) drives colour, type, spacing, radii, elevation and motion: a single jade accent on warm ink neutrals, semantic hold (amber) and end (coral), light and dark values with checked contrast.
+- Wide squircle dialpad tiles with tabular numerals and a labelled full-width **Call** bar; dialpad, ring and grid styles all share the same tokens.
+- Labelled navigation dock (Recents / Keypad / Contacts) with a jade capsule that slides with the pager, plus a detached menu key.
+- Adaptive themes (including a full `ThemeSettingsScreen`), animated status indicators, and motion that respects the system reduce-motion preference.
 - Full-screen contact photos for incoming calls, favorites, recents and unified search on the home screen.
 - Connection diagnostics in `ServerInspectorScreen` and an activity log in `ActivityLogScreen`.
 
@@ -97,6 +100,7 @@ Releases are produced by `.github/workflows/release.yml` (manual `workflow_dispa
 
 | Version | Highlights |
 |---|---|
+| **4.4.0** | **"Signal" redesign + the crash fix for installs upgraded from an older Voxa.** The interface was rebuilt on a real design-token layer (`ui/theme/VoxaTokens.kt`): one jade accent (`#0B7A5B` light / `#5FE3B0` dark) on warm ink neutrals instead of Google blue, a six-step type scale with tighter display tracking, a 4/8 px spacing scale, two radii families and two shadow levels — every screen now reads its colour and size from those tokens instead of hardcoded hexes. The dialpad keys became wide squircle tiles with large tabular numerals and a full-width labelled **Call** bar, the navigation dock shows text labels for all three tabs with a jade capsule that slides with the pager (touch targets ≥ 60 dp), and the palette's semantic roles (connected = jade, hold = amber, end = coral) are consistent across call, contacts and status surfaces. Included in the same release: the 4.3.1 crash fix (the "random crashes / app closing by itself" reports after 4.3.0). Root cause: the database upgrade from version 2 to 3 never created the `contacts` table, so Room refused to open the database and the app died on the first database access at launch. Fixed three ways: the 2→3 migration now creates (and if needed rebuilds) `contacts`, the database is bumped to **version 4** with a `MIGRATION_3_4` repair so phones already stamped at an unrepairable version 3 are fixed, and every entity's `CREATE TABLE` DDL now lives in one place (`MigrationDdl`) that a unit test checks against the exported schema. Also: the contact type converter is total (a legacy raw-number row no longer throws), repository reads return an empty list instead of killing the process, a corrupt DataStore preferences file gets a `ReplaceFileCorruptionHandler` instead of a crash loop, and two `adm.enumDev2()` reads no longer touch a PJSIP vector that the GC could free first (native SIGSEGV). |
 | **4.3.0** | **PJSIP engine upgraded 2.5 → 2.18** — the SIP/media engine was rebuilt from current sources: real **TLS** (statically linked OpenSSL 3.3.2 — the old 2.5 build shipped with *no* TLS backend, so TLS accounts could never actually negotiate), the **Opus** codec (already selectable in Voxa's UI; it could never exist in the old binary — it is now genuinely offered in the SDP, with priority 260), and the modern **WebRTC acoustic echo canceller** compiled in. Codecs are unchanged in the UI; the upgrade is transparent except that TLS and Opus now really work. The 2.5 invariants (no `getMedTransportInfo()`, everything under `pjsipLock`, `caListFile` only) are preserved. |
 | **4.2.2** | **Echo / double-voice fix for the far end.** Three separate causes removed: (1) once any call had marked the microphone path "broken", *every* later call ran Voxa's recorder-based fallback **alongside** the real microphone, so the other side heard the same voice twice — the fallback is now only engaged after that call actually reads silence, and it is the **only** microphone source while it runs (detached device capture in `bridgeInAppCaptureLocked`, guarded in `rebridgeLocked` and `onCallMediaState` by `CaptureSourcePolicy.mayTransmitDeviceCapture`); (2) `AudDevManager.setEcOptions(0, 0)` was still called at two places, which switches Android's platform acoustic echo canceller off through pjmedia's device-EC branch — both calls removed so the OS keeps cancelling echo on speaker calls; (3) a stale "capture broken" verdict is now forgotten as soon as a probe proves the microphone delivers real audio. Also: calls placed **from Google Phone** now start the mic-typed foreground service before the call session exists, closing the window where Android hands PJSIP's `AudioRecord` silence for the whole call (we hear them, they hear nothing). |
 | **4.2.1** | **Proximity Sensor setting** — new on/off toggle in Settings with a plain-English explanation of what it does (turns the screen off against your ear and back on when you move the phone away); when off, Voxa never touches the proximity wake lock, fixing screens going dark or phantom touches for some devices. |
@@ -108,6 +112,45 @@ Releases are produced by `.github/workflows/release.yml` (manual `workflow_dispa
 | 4.0.4 | In-app capture fallback: Voxa's own AudioRecord feeds the call directly |
 | 4.0.1 | One-way mic fix on Google Phone calls (plain `VOICE_RECOGNITION` mic path); telecom enable-check fallback |
 | 4.0.0 | Google Dialer Material 3 redesign, Telecom status fix, updated privacy policy |
+
+---
+
+## 🙏 Credits & acknowledgements
+
+Voxa is mostly other people's excellent work glued together. Thank you to everyone below.
+
+### Calling engine and native audio
+| Component | Version | What it does in Voxa | Licence | Author |
+|---|---|---|---|---|
+| **PJSIP / pjproject** (`pjsua2`) | 2.18 | The whole SIP stack: registration, INVITE/BYE, SDP negotiation, RTP/SRTP media, jitter buffer, audio conference bridge | GPL-2.0-or-later (or a commercial licence from Teluu) | Teluu — Benny Prijono and the pjproject community |
+| **OpenSSL** | 3.3.2, statically linked | TLS for signalling and SRTP key exchange on `sips:` / TLS accounts | Apache-2.0 | The OpenSSL Project |
+| **libopus** | as bundled in pjproject | The Opus codec offered in the SDP | BSD-3-Clause | Xiph.Org Foundation, Skype and Jean-Marc Valin |
+| **WebRTC acoustic echo canceller** | as bundled in pjproject | Echo cancellation on speaker calls | BSD-3-Clause | The WebRTC project (Google) |
+| **SWIG** | build tool | Generates the pjsua2 Java bindings Voxa calls into | GPL-3.0 | The SWIG developers |
+| **Android NDK toolchain** | — | Cross-compiles pjproject and OpenSSL for `arm64-v8a` | Apache-2.0 | The Android Open Source Project |
+
+### Android app
+| Component | What it does in Voxa | Licence |
+|---|---|---|
+| **Jetpack Compose + Material 3 (Expressive)** | Every screen in the app | Apache-2.0 |
+| **AndroidX** (Core, Lifecycle, Activity, Navigation) | App plumbing, ViewModels, navigation between screens | Apache-2.0 |
+| **Room** | The local database: contacts, call history, migrations | Apache-2.0 |
+| **DataStore Preferences** | Encrypted account and setting storage | Apache-2.0 |
+| **Kotlin & kotlinx.coroutines** | Language and concurrency | Apache-2.0 |
+| **Coil** | Contact photos and avatar loading | Apache-2.0 |
+| **Gson** | JSON for account persistence and backups | Apache-2.0 |
+| **Material Symbols / Material Icons** | Every icon in the UI | Apache-2.0 |
+| **Android Telecom framework** | The optional Google Phone integration | Apache-2.0 |
+
+### People and projects
+- **[IPDial](https://github.com/nazimunaeem/IPDial)** by [@nazimunaeem](https://github.com/nazimunaeem) — the inspiration and reference for Voxa 4.2's redesigned Contacts tab, Contact Details screen and the live dialer preview. Thank you for open-sourcing it.
+- **Everyone who reported a broken microphone, a dropped call or a crash** — the 4.0.x microphone ladder, the 4.2.2 echo fix and the 4.3.1 database repair all exist because those reports came with logs.
+- **The pjproject, OpenSSL and Opus maintainers**, whose release notes and mailing-list answers made the 2.18 rebuild possible without a single native debugger session.
+
+### Voxa itself
+The application code — UI, service layer, Telecom bridge, storage, encryption and tests — is © Ayon Roy ([@ayonroy09](https://github.com/ayonroy09)) and released as described under [License](#-license).
+
+If you believe your work is used here without proper credit, please open an issue and it will be corrected.
 
 ---
 
