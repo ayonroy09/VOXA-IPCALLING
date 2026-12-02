@@ -27,7 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Audiotrack
-import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CardGiftcard
@@ -297,8 +297,8 @@ fun AppMenuBottomSheet(
             ) {
                 Column {
                     MenuRowItem(
-                        icon = Icons.Default.AutoAwesome,
-                        title = "Voxa 4.4 Features",
+                        icon = Icons.Default.GridView,
+                        title = "What Voxa can do",
                         subtitle = "See everything Voxa can do in simple terms",
                         onClick = {
                             onDismissRequest()
@@ -444,13 +444,6 @@ private fun AccountStatusCard(
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(statusColor)
                     )
                 }
                 Text(

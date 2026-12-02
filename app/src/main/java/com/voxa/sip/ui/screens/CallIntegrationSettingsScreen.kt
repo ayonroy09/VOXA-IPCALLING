@@ -100,6 +100,17 @@ fun CallIntegrationSettingsScreen(
         refreshTick++
     }
 
+    // The dialer-label check needs READ_PHONE_STATE; ask for it here instead of leaving the
+    // SIM-name warning silently unavailable.
+    val phoneStateGranted = ContextCompat.checkSelfPermission(
+        context, Manifest.permission.READ_PHONE_STATE
+    ) == PackageManager.PERMISSION_GRANTED
+    androidx.compose.runtime.LaunchedEffect(refreshTick, integrationMode) {
+        if (integrationMode != CallIntegrationMode.DISABLED && !phoneStateGranted) {
+            permissionLauncher.launch(arrayOf(Manifest.permission.READ_PHONE_STATE))
+        }
+    }
+
     Scaffold(
         topBar = {
             VoxaTopBar(accounts = accounts, vm = vm, title = "Google Phone Integration (Experimental)", onBack = onBack)

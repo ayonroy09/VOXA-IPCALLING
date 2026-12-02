@@ -136,4 +136,60 @@ class IncomingCallFallbackPolicyTest {
         assertTrue(EchoControl.isConfigured())
         assertTrue(EchoControl.TAIL_MS >= 150L)
     }
+
+    // ---- phone account re-registration must not lose the user's default ----
+
+    @Test
+    fun reRegisteringSameModeNeverUnregistersTheAccount() {
+        assertFalse(
+            PhoneAccountRegistrationPolicy.shouldRetirePreviousHandle(
+                hasPreviousRegistration = true,
+                previousSameAsNew = true,
+                newModeIsDisabled = false
+            )
+        )
+        // First registration after a process restart: nothing to retire either.
+        assertFalse(
+            PhoneAccountRegistrationPolicy.shouldRetirePreviousHandle(
+                hasPreviousRegistration = false,
+                previousSameAsNew = false,
+                newModeIsDisabled = false
+            )
+        )
+    }
+
+    @Test
+    fun switchingModesRetiresOnlyTheOtherHandle() {
+        assertTrue(
+            PhoneAccountRegistrationPolicy.shouldRetirePreviousHandle(
+                hasPreviousRegistration = true,
+                previousSameAsNew = false,
+                newModeIsDisabled = false
+            )
+        )
+        // Disabled mode unregisters both handles itself.
+        assertFalse(
+            PhoneAccountRegistrationPolicy.shouldRetirePreviousHandle(
+                hasPreviousRegistration = true,
+                previousSameAsNew = false,
+                newModeIsDisabled = true
+            )
+        )
+    }
+
+    @Test
+    fun phoneAccountIsAlwaysLabelledVoxa() {
+        assertEquals("Voxa", PhoneAccountRegistrationPolicy.phoneAccountLabel("Voxa", null))
+        assertEquals("Voxa", PhoneAccountRegistrationPolicy.phoneAccountLabel("Voxa", "voxa"))
+        assertEquals("Voxa (Personal)", PhoneAccountRegistrationPolicy.phoneAccountLabel("Voxa", "Personal"))
+    }
+
+    // ---- lock-screen alerts survive a revoked full-screen grant ----
+
+    @Test
+    fun revokedFullScreenIntentIsReportedInsteadOfSilentlyDroppingTheCall() {
+        assertFalse(IncomingAlertPolicy.fullScreenPermissionRequired(sdkInt = 33, canUseFullScreenIntent = false))
+        assertFalse(IncomingAlertPolicy.fullScreenPermissionRequired(sdkInt = 34, canUseFullScreenIntent = true))
+        assertTrue(IncomingAlertPolicy.fullScreenPermissionRequired(sdkInt = 34, canUseFullScreenIntent = false))
+    }
 }

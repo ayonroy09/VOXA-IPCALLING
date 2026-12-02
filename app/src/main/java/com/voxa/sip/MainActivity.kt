@@ -42,7 +42,7 @@ import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Audiotrack
-import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.CardGiftcard
@@ -457,7 +457,7 @@ sealed class NavDest(val route: String, val label: String, val icon: ImageVector
     object IncomingCallStyle : NavDest("incoming_call_style", "Incoming Call Style", Icons.Default.Call)
     object DialpadStyle : NavDest("dialpad_style", "Dialpad Style", Icons.Default.Dialpad)
     object CallIntegration : NavDest("call_integration", "Phone App Integration", Icons.Default.PhoneInTalk)
-    object Features : NavDest("features", "Features", Icons.Default.AutoAwesome)
+    object Features : NavDest("features", "Features", Icons.Default.GridView)
     object ServerInspector : NavDest("server_inspector", "Server Inspector", Icons.Default.NetworkCheck)
     object ContactDetails : NavDest("contactDetails/{contactId}", "Contact Details", Icons.Default.Person)
 }

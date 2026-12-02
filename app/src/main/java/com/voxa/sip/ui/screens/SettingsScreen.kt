@@ -73,6 +73,11 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var resumeTick by remember { mutableIntStateOf(0) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        resumeTick++
+        onPauseOrDispose { }
+    }
     val accounts by vm.accounts.collectAsState()
     val globalRingtone by vm.globalRingtone.collectAsState()
     val activeAccount by vm.activeAccount.collectAsState()
@@ -528,14 +533,14 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.AutoAwesome,
+                            imageVector = Icons.Default.GridView,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(26.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Explore Voxa 4.4 Features",
+                                text = "See what Voxa can do",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -825,11 +830,17 @@ fun SettingsScreen(
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 item {
-                    val canFullScreen = remember { com.voxa.sip.service.SipPushManager.canUseFullScreenIntent(context) }
+                    val canFullScreen = remember(resumeTick) {
+                        com.voxa.sip.service.SipPushManager.canUseFullScreenIntent(context)
+                    }
                     SettingsRow(
                         icon = Icons.Default.Fullscreen,
                         title = "Lock-Screen Incoming Call Alerts",
-                        subtitle = if (canFullScreen) "Full-screen intent granted" else "Tap to allow full-screen call alerts",
+                        subtitle = if (canFullScreen) {
+                            "On. Android can switch this off after an app update; check it here if a call misses the lock screen."
+                        } else {
+                            "Off right now. Android can switch this off on its own; tap to turn it back on."
+                        },
                         onClick = { com.voxa.sip.service.SipPushManager.openFullScreenIntentSettings(context) }
                     )
                 }

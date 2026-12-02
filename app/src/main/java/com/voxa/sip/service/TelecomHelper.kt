@@ -34,6 +34,9 @@ object TelecomHelper {
         private set
 
     @Volatile
+    private var lastRegisteredMode: CallIntegrationMode? = null
+
+    @Volatile
     var syncSystemCallLog: Boolean = true
         private set
 
@@ -141,12 +144,12 @@ object TelecomHelper {
         if (mode == CallIntegrationMode.DISABLED) {
             try { telecomManager.unregisterPhoneAccount(getSystemPhoneAccountHandle(context)) } catch (_: Throwable) {}
             try { telecomManager.unregisterPhoneAccount(getSelfManagedPhoneAccountHandle(context)) } catch (_: Throwable) {}
+            lastRegisteredMode = null
             return
         }
 
         val appName = context.getString(R.string.app_name)
-        val cleanAccLabel = accountLabel?.trim()?.takeIf { it.isNotBlank() && !it.equals(appName, ignoreCase = true) }
-        val displayLabel = if (cleanAccLabel != null) "$appName ($cleanAccLabel)" else appName
+        val displayLabel = PhoneAccountRegistrationPolicy.phoneAccountLabel(appName, accountLabel)
         val cleanSipUri = sipAddress?.trim()
             ?.removePrefix("sip:")
             ?.removePrefix("sips:")
@@ -154,10 +157,27 @@ object TelecomHelper {
             ?: "voxa@voxa.sip"
         val accountAddressUri = Uri.fromParts(PhoneAccount.SCHEME_SIP, cleanSipUri, null)
 
-        if (mode == CallIntegrationMode.SYSTEM_DIALER) {
-            // Unregister self-managed handle so Google Phone doesn't see duplicate entries
-            try { telecomManager.unregisterPhoneAccount(getSelfManagedPhoneAccountHandle(context)) } catch (_: Throwable) {}
+        // Never unregister the account we are about to register: Telecom drops the account's
+        // enabled state and the user's "default calling account" choice with it, so Google
+        // Phone falls back to the SIM and labels the call with the carrier name. Only the
+        // handle belonging to a different mode is removed, and only when the mode changed.
+        val previousMode = lastRegisteredMode
+        val retirePrevious = PhoneAccountRegistrationPolicy.shouldRetirePreviousHandle(
+            hasPreviousRegistration = previousMode != null,
+            previousSameAsNew = previousMode == mode,
+            newModeIsDisabled = mode == CallIntegrationMode.DISABLED
+        )
+        if (retirePrevious) {
+            val stale = if (mode == CallIntegrationMode.SYSTEM_DIALER) {
+                getSelfManagedPhoneAccountHandle(context)
+            } else {
+                getSystemPhoneAccountHandle(context)
+            }
+            try { telecomManager.unregisterPhoneAccount(stale) } catch (_: Throwable) {}
+        }
+        lastRegisteredMode = mode
 
+        if (mode == CallIntegrationMode.SYSTEM_DIALER) {
             val handle = getSystemPhoneAccountHandle(context)
             val extras = Bundle().apply {
                 if (!syncCallLog) {
@@ -192,7 +212,6 @@ object TelecomHelper {
             try { telecomManager.unregisterPhoneAccount(getSystemPhoneAccountHandle(context)) } catch (_: Throwable) {}
 
             val handle = getSelfManagedPhoneAccountHandle(context)
-            try { telecomManager.unregisterPhoneAccount(handle) } catch (_: Throwable) {}
 
             val extras = Bundle().apply {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

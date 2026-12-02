@@ -23,7 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.BatterySaver
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Dialpad
@@ -86,10 +86,19 @@ fun FeaturesScreen(
 
     val features = listOf(
         FeatureGuideItem(
+            title = "Calls show as Voxa again",
+            badge = "New in 4.6.0",
+            description = "Voxa no longer unregisters its calling account every time it starts, so your Phone app keeps the account you picked instead of falling back to the SIM and showing your carrier's name. Lock-screen call alerts now say plainly when Android has switched them off.",
+            icon = Icons.Default.PhoneInTalk,
+            accent = VoxaEmerald,
+            actionLabel = "Open Integration",
+            targetRoute = NavDest.CallIntegration.route
+        ),
+        FeatureGuideItem(
             title = "The Soft Dial Interface",
             badge = "New in 4.5.0",
             description = "A calmer redesign: warm paper instead of screen-white, one forest accent for anything live, and a raised soft-key shape on the keypad, the call button and the navigation dock. Your line and its status now sit at the top of Recents with one obvious way to call.",
-            icon = Icons.Default.AutoAwesome,
+            icon = Icons.Default.GridView,
             accent = VoxaEmerald,
             actionLabel = "Customize Look",
             targetRoute = NavDest.ThemeSettings.route
@@ -227,13 +236,13 @@ fun FeaturesScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.AutoAwesome,
+                                        imageVector = Icons.Default.GridView,
                                         contentDescription = null,
                                         tint = VoxaEmerald,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = "VOXA 4.5.0",
+                                        text = "VOXA 4.6.0",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = VoxaEmerald
@@ -342,12 +351,6 @@ private fun FeatureGuideCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     val active = item.liveStatus.startsWith("Active") || item.liveStatus.startsWith("Protected") || item.liveStatus.startsWith("On")
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(if (active) VoxaEmerald else MaterialTheme.colorScheme.outline)
-                    )
                     Text(
                         text = item.liveStatus,
                         style = MaterialTheme.typography.labelMedium,

@@ -44,4 +44,13 @@ object IncomingAlertPolicy {
      */
     fun wantsFullScreenIntent(screenInteractive: Boolean, keyguardLocked: Boolean): Boolean =
         !screenInteractive || keyguardLocked
+
+    /**
+     * Android 14+ can revoke the "Full screen notifications" special access on its own,
+     * for example when the app is updated. The alert must still ring in that state, so the
+     * call notification is posted exactly as before and the full-screen intent stays on the
+     * builder: the system downgrades it to a heads-up instead of dropping the call.
+     */
+    fun fullScreenPermissionRequired(sdkInt: Int, canUseFullScreenIntent: Boolean): Boolean =
+        sdkInt >= 34 && !canUseFullScreenIntent
 }
