@@ -23,6 +23,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Dialpad
+import androidx.compose.material.icons.rounded.AccessTime
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.voxa.sip.ui.theme.ThemeSchemePreview
 import com.voxa.sip.ui.theme.themePreviewForMode
 import com.voxa.sip.data.model.ThemeMode
@@ -141,11 +145,10 @@ private fun ThemePreviewCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(preview.primary)
+                        Text(
+                            text = "9:41",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.sp),
+                            color = preview.onSurface.copy(alpha = 0.7f)
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                             Box(
@@ -262,23 +265,23 @@ private fun ThemePreviewCard(
                             .padding(vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(preview.primary)
+                        Icon(
+                            imageVector = Icons.Rounded.Phone,
+                            contentDescription = null,
+                            tint = preview.primary,
+                            modifier = Modifier.size(9.dp)
                         )
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(preview.onSurface.copy(alpha = 0.2f))
+                        Icon(
+                            imageVector = Icons.Rounded.AccessTime,
+                            contentDescription = null,
+                            tint = preview.onSurface.copy(alpha = 0.3f),
+                            modifier = Modifier.size(9.dp)
                         )
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(preview.onSurface.copy(alpha = 0.2f))
+                        Icon(
+                            imageVector = Icons.Rounded.Person,
+                            contentDescription = null,
+                            tint = preview.onSurface.copy(alpha = 0.3f),
+                            modifier = Modifier.size(9.dp)
                         )
                     }
                 }

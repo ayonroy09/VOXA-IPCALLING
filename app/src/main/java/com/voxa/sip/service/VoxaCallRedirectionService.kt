@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.telecom.CallRedirectionService
 import android.telecom.PhoneAccountHandle
+import android.telecom.TelecomManager
 import android.telephony.PhoneNumberUtils
 import android.telephony.TelephonyManager
 import android.util.Log
@@ -95,6 +96,7 @@ class VoxaCallRedirectionService : CallRedirectionService() {
 
         fun completeWithVoxaSip(context: Context, token: String, number: String) {
             val svc = pendingServices.remove(token)
+            if (svc != null && svc.redirectToVoxa(number)) return
             try {
                 svc?.cancelCall()
             } catch (e: Throwable) {
@@ -155,8 +157,10 @@ class VoxaCallRedirectionService : CallRedirectionService() {
         when (action) {
             CallRedirectionPolicy.Action.PLACE_UNMODIFIED -> placeCallUnmodified()
             CallRedirectionPolicy.Action.REDIRECT_TO_VOXA -> {
-                cancelCall()
-                launchVoxaSipCall(applicationContext, number)
+                if (!redirectToVoxa(number)) {
+                    cancelCall()
+                    launchVoxaSipCall(applicationContext, number)
+                }
             }
             CallRedirectionPolicy.Action.SHOW_CHOOSER -> {
                 if (!allowInteractiveResponse) {
@@ -178,6 +182,25 @@ class VoxaCallRedirectionService : CallRedirectionService() {
                     placeCallUnmodified()
                 }
             }
+        }
+    }
+
+    /**
+     * Hand this one Telecom call to Voxa's own calling account instead of cancelling it and
+     * opening a second call in the app. Google Phone then labels the live call with Voxa
+     * (from [TelecomHelper.selfManagedExtras]' caller-display name) rather than with the SIM
+     * carrier it labelled the SIM call with while the two calls were separate.
+     */
+    private fun redirectToVoxa(number: String): Boolean {
+        return try {
+            val handle = TelecomHelper.getPhoneAccountHandle(this)
+            val uri = Uri.parse("tel:" + Uri.encode(number))
+            redirectCall(uri, handle, true)
+            Log.i(TAG, "Redirected $number to Voxa's calling account")
+            true
+        } catch (e: Throwable) {
+            Log.w(TAG, "redirectCall failed, falling back to in-app call: ${e.message}")
+            false
         }
     }
 

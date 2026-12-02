@@ -20,6 +20,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.PhoneInTalk
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -65,11 +70,11 @@ fun ActiveInPhoneAppPill(visible: Boolean, modifier: Modifier = Modifier) {
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(DotGreen)
+                Icon(
+                    imageVector = Icons.Rounded.PhoneInTalk,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
@@ -159,19 +164,6 @@ fun TopBarAccountIndicator(
     val vmActiveAccount by (vm?.activeAccount?.collectAsState() ?: remember { mutableStateOf(null) })
     val activeAccount = vmActiveAccount ?: accounts.firstOrNull { it.isEnabled } ?: accounts.firstOrNull()
 
-    val regDotColor = when {
-        activeAccount != null -> when (activeAccount.regStatus) {
-            RegStatus.REGISTERED  -> DotGreen
-            RegStatus.REGISTERING -> DotAmber
-            RegStatus.ERROR       -> DotRed
-            else                  -> DotGrey
-        }
-        accounts.any { it.regStatus == RegStatus.REGISTERED }    -> DotGreen
-        accounts.any { it.regStatus == RegStatus.REGISTERING }   -> DotAmber
-        accounts.any { it.regStatus == RegStatus.ERROR }         -> DotRed
-        else                                                      -> DotGrey
-    }
-
     if (activeAccount == null) return
 
     Surface(
@@ -198,23 +190,7 @@ fun TopBarAccountIndicator(
 
             Spacer(Modifier.width(6.dp))
 
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(16.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(12.dp)
-                        .clip(CircleShape)
-                        .background(regDotColor.copy(alpha = 0.25f))
-                )
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(regDotColor)
-                )
-            }
+            RegistrationStateIcon(activeAccount.regStatus)
         }
     }
 }
@@ -244,6 +220,40 @@ fun EmptyState(message: String, icon: ImageVector = Icons.Default.Info) {
     }
 }
 
+/**
+ * Registration state as a labelled icon rather than an unlabelled coloured dot: the dot told
+ * sighted users a colour and screen readers nothing at all.
+ */
+@Composable
+private fun RegistrationStateIcon(status: RegStatus?, modifier: Modifier = Modifier) {
+    val (icon, tint) = when (status) {
+        RegStatus.REGISTERED -> Icons.Rounded.CheckCircle to MaterialTheme.colorScheme.primary
+        RegStatus.REGISTERING -> Icons.Rounded.Sync to MaterialTheme.colorScheme.onSurfaceVariant
+        RegStatus.ERROR -> Icons.Rounded.ErrorOutline to MaterialTheme.colorScheme.error
+        else -> Icons.Rounded.CloudOff to MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+    }
+    Icon(
+        imageVector = icon,
+        contentDescription = statusDescription(status),
+        tint = tint,
+        modifier = modifier.size(15.dp)
+    )
+}
+
+private fun statusDescription(status: RegStatus?): String = when (status) {
+    RegStatus.REGISTERED -> "Registered"
+    RegStatus.REGISTERING -> "Registering"
+    RegStatus.ERROR -> "Registration failed"
+    else -> "Not registered"
+}
+
+private fun combinedRegStatus(accounts: List<SipAccount>): RegStatus? = when {
+    accounts.any { it.regStatus == RegStatus.REGISTERED } -> RegStatus.REGISTERED
+    accounts.any { it.regStatus == RegStatus.REGISTERING } -> RegStatus.REGISTERING
+    accounts.any { it.regStatus == RegStatus.ERROR } -> RegStatus.ERROR
+    else -> null
+}
+
 @Composable
 fun RegStatusIndicator(
     accounts: List<SipAccount>,
@@ -252,19 +262,6 @@ fun RegStatusIndicator(
 ) {
     val vmActiveAccount by (vm?.activeAccount?.collectAsState() ?: remember { mutableStateOf(null) })
     val activeAccount = showAccountInfo ?: vmActiveAccount ?: accounts.firstOrNull { it.isEnabled } ?: accounts.firstOrNull()
-
-    val regDotColor = when {
-        activeAccount != null -> when (activeAccount.regStatus) {
-            RegStatus.REGISTERED  -> DotGreen
-            RegStatus.REGISTERING -> DotAmber
-            RegStatus.ERROR       -> DotRed
-            else                  -> DotGrey
-        }
-        accounts.any { it.regStatus == RegStatus.REGISTERED }    -> DotGreen
-        accounts.any { it.regStatus == RegStatus.REGISTERING }   -> DotAmber
-        accounts.any { it.regStatus == RegStatus.ERROR }         -> DotRed
-        else                                                      -> DotGrey
-    }
     val context = LocalContext.current
 
     Column(
@@ -275,23 +272,7 @@ fun RegStatusIndicator(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Start
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(16.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(12.dp)
-                        .clip(CircleShape)
-                        .background(regDotColor.copy(alpha = 0.2f))
-                )
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(regDotColor)
-                )
-            }
+            RegistrationStateIcon(activeAccount?.regStatus ?: combinedRegStatus(accounts))
             if (activeAccount != null) {
                 Spacer(Modifier.width(6.dp)) // Increased from 4
                 Text(

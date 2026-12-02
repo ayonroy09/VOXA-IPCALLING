@@ -255,12 +255,11 @@ fun CallIntegrationSettingsScreen(
                             TelecomHelper.isVoxaDefaultOutgoingAccount(context)
                         }
                         if (TelecomHelper.shouldWarnSimIsDefault(isSystemAccountEnabled, isVoxaDefault)) {
-                            Card(
-                                colors = CardDefaults.cardColors(
-                                    containerColor = VoxaAmber.copy(alpha = 0.12f)
-                                ),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(VoxaAmber.copy(alpha = 0.12f))
                             ) {
                                 Column(
                                     modifier = Modifier.padding(12.dp),

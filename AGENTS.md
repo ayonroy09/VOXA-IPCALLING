@@ -1,7 +1,7 @@
-# AGENTS.md — Voxa Android SIP Softphone (v4.6.0)
+# AGENTS.md — Voxa Android SIP Softphone (v4.6.1)
 
 ## Project Snapshot
-- **App:** Voxa (`com.voxa.sip`), `versionCode 460`, `versionName "4.6.0"`
+- **App:** Voxa (`com.voxa.sip`), `versionCode 461`, `versionName "4.6.1"`
 - **Stack:** Kotlin `2.3.10`, KSP `2.3.6`, AGP `9.1.1`, Gradle `9.9.1`, `compileSdk 36`, `targetSdk 35`, `minSdk 26`, Jetpack Compose (Material 3 Expressive, "Signal" design tokens in `ui/theme/VoxaTokens.kt`), Room v4 (explicit migrations), DataStore Preferences, PJSIP `2.18.0` (`app/libs/pjsua2-classes.jar` + `app/src/main/jniLibs/arm64-v8a/{libpjsua2.so,libc++_shared.so}`; static OpenSSL 3.3.2, libopus, WebRTC AEC built in).
 - **Deep Architecture Reference:** Read `HANDOFF.md` for current status and `APP_UNDERSTANDING.md` for historical PJSIP/device debugging context when touching low-level audio or SIP internals.
 

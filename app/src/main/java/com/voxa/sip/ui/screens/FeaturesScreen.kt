@@ -87,7 +87,7 @@ fun FeaturesScreen(
     val features = listOf(
         FeatureGuideItem(
             title = "Calls show as Voxa again",
-            badge = "New in 4.6.0",
+            badge = "New in 4.6.1",
             description = "Voxa no longer unregisters its calling account every time it starts, so your Phone app keeps the account you picked instead of falling back to the SIM and showing your carrier's name. Lock-screen call alerts now say plainly when Android has switched them off.",
             icon = Icons.Default.PhoneInTalk,
             accent = VoxaEmerald,
@@ -203,64 +203,32 @@ fun FeaturesScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                // Material 3 Expressive Hero Card
                 Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = Color.Transparent,
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(28.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(
-                                        VoxaEmerald.copy(alpha = 0.22f),
-                                        VoxaTeal.copy(alpha = 0.18f),
-                                        MaterialTheme.colorScheme.surface
-                                    )
-                                )
-                            )
-                            .padding(20.dp)
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = VoxaEmerald.copy(alpha = 0.18f),
-                                border = BorderStroke(1.dp, VoxaEmerald.copy(alpha = 0.4f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.GridView,
-                                        contentDescription = null,
-                                        tint = VoxaEmerald,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = "VOXA 4.6.0",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = VoxaEmerald
-                                    )
-                                }
-                            }
-                            Text(
-                                text = "Everything Voxa Can Do",
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Simple, clear calling over Wi-Fi or mobile data — explained without technical jargon. Tap any card below to jump straight to that setting.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = "VOXA 4.6.1",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "Everything Voxa Can Do",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Simple, clear calling over Wi-Fi or mobile data — explained without technical jargon. Tap any card below to jump straight to that setting.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }

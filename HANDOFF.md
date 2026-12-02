@@ -1,8 +1,8 @@
-# Voxa v4.6.0 — Agent Handoff Summary
+# Voxa v4.6.1 — Agent Handoff Summary
 
 **Last Verified Build:** see the release for v4.5.0 (`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease`)
 **Compiled APK:** `app/build/outputs/apk/release/app-release.apk` (`:app:assembleRelease`)
-**Package / Version:** `com.voxa.sip` — `versionCode 450`, `versionName "4.5.0"`
+**Package / Version:** `com.voxa.sip` — `versionCode 461`, `versionName "4.6.1"`
 
 ---
 

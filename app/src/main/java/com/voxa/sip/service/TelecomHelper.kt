@@ -230,6 +230,7 @@ object TelecomHelper {
                 .setSubscriptionAddress(accountAddressUri)
                 .addSupportedUriScheme("voxa")
                 .addSupportedUriScheme(PhoneAccount.SCHEME_SIP)
+                .addSupportedUriScheme(PhoneAccount.SCHEME_TEL)
                 .setHighlightColor(Color.parseColor("#10B981"))
                 .setExtras(extras)
 
