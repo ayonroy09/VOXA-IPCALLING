@@ -103,14 +103,14 @@ fun FloatingPillNavBar(
     val isGlass = glassMode != GlassMode.None
     val isQuartz = glassMode == GlassMode.Quartz
 
-    val dockShape = RoundedCornerShape(26.dp)
-    val dockHeight = 62.dp
-    val dockBg = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f)
-    val dockBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+    val dockShape = RoundedCornerShape(VoxaRadius.key)
+    val dockHeight = 64.dp
+    val dockBg = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.98f)
+    val dockBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
 
     val glassBackground = when {
-        isQuartz -> Brush.verticalGradient(listOf(Color(0xEBFFFFFF), Color(0xD4EFEFE7)))
-        isGlass -> Brush.verticalGradient(listOf(Color(0xE0151D1A), Color(0xCC0C1211)))
+        isQuartz -> Brush.verticalGradient(listOf(Color(0xF2FCFAF5), Color(0xDDEDE8DE)))
+        isGlass -> Brush.verticalGradient(listOf(Color(0xE61C1A16), Color(0xCC14130F)))
         else -> null
     }
     val glassBorder = when {
@@ -121,7 +121,7 @@ fun FloatingPillNavBar(
 
     val activeIndicatorBg = when {
         isQuartz -> MaterialTheme.colorScheme.primaryContainer
-        isGlass -> VoxaSignal.jadeDark.copy(alpha = 0.22f)
+        isGlass -> VoxaSignal.jadeDark.copy(alpha = 0.20f)
         else -> MaterialTheme.colorScheme.primaryContainer
     }
     val activeContentColor = when {
@@ -130,8 +130,8 @@ fun FloatingPillNavBar(
         else -> MaterialTheme.colorScheme.onPrimaryContainer
     }
     val inactiveContentColor = when {
-        isQuartz -> Color.Black.copy(alpha = 0.58f)
-        isGlass -> Color.White.copy(alpha = 0.66f)
+        isQuartz -> Color.Black.copy(alpha = 0.55f)
+        isGlass -> Color.White.copy(alpha = 0.62f)
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
@@ -155,10 +155,10 @@ fun FloatingPillNavBar(
                 .weight(1f)
                 .height(dockHeight)
                 .shadow(
-                    elevation = if (isGlass) 14.dp else 8.dp,
+                    elevation = if (isGlass) 12.dp else 6.dp,
                     shape = dockShape,
-                    ambientColor = Color.Black.copy(alpha = 0.16f),
-                    spotColor = Color.Black.copy(alpha = 0.20f)
+                    ambientColor = Color.Black.copy(alpha = 0.10f),
+                    spotColor = Color.Black.copy(alpha = 0.14f)
                 )
                 .then(
                     if (isGlass) {
@@ -250,10 +250,10 @@ fun FloatingPillNavBar(
             modifier = Modifier
                 .size(dockHeight, dockHeight)
                 .shadow(
-                    elevation = if (isGlass) 14.dp else 8.dp,
+                    elevation = if (isGlass) 18.dp else 10.dp,
                     shape = CircleShape,
-                    ambientColor = Color.Black.copy(alpha = 0.16f),
-                    spotColor = Color.Black.copy(alpha = 0.20f)
+                    ambientColor = Color.Black.copy(alpha = 0.14f),
+                    spotColor = Color.Black.copy(alpha = 0.18f)
                 )
                 .then(
                     if (isGlass) {

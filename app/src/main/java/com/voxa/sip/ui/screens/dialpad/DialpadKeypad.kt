@@ -4,6 +4,10 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,11 +31,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -43,6 +50,7 @@ import com.voxa.sip.data.model.KeypadDesign
 import com.voxa.sip.ui.theme.ForestGreen
 import com.voxa.sip.ui.theme.GlassMode
 import com.voxa.sip.ui.theme.LocalGlassMode
+import com.voxa.sip.ui.theme.VoxaMotion
 import com.voxa.sip.ui.theme.VoxaRadius
 import com.voxa.sip.ui.theme.glass
 
@@ -238,25 +246,38 @@ fun DialKeyRounded(
         keySize > 60.dp -> 27.sp
         else -> 23.sp
     }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val keyScale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = tween(VoxaMotion.fast),
+        label = "keyScale"
+    )
     Box(
         modifier = modifier.height(keySize),
         contentAlignment = Alignment.Center
     ) {
         Surface(
             shape = shape,
-            color = if (isGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
+            color = if (isGlass) Color.Transparent else MaterialTheme.colorScheme.surface,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(keySize)
+                .graphicsLayer {
+                    scaleX = keyScale
+                    scaleY = keyScale
+                }
                 .then(
                     if (isGlass) Modifier.glass(shape)
                     else Modifier.border(
                         width = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                         shape = shape
                     )
                 )
                 .combinedClickable(
+                    interactionSource = interaction,
+                    indication = null,
                     onClick = onClick,
                     onLongClick = onLongClick
                 )

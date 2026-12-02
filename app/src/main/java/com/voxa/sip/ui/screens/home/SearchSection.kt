@@ -21,32 +21,43 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
 import com.voxa.sip.ui.theme.GlassMode
 import com.voxa.sip.ui.theme.LocalGlassMode
+import com.voxa.sip.ui.theme.VoxaRadius
 import com.voxa.sip.ui.theme.glass
 
 @Composable
 fun SearchBarRow(
     query: String,
     onQueryChange: (String) -> Unit,
-    placeholder: String = "Search calls & contacts"
+    placeholder: String = "Search people or numbers"
 ) {
     val isGlass = LocalGlassMode.current != GlassMode.None
+    val focused = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .then(if (isGlass) Modifier.glass(RoundedCornerShape(26.dp)) else Modifier),
-        shape = RoundedCornerShape(26.dp),
-        color = if (isGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .then(if (isGlass) Modifier.glass(RoundedCornerShape(VoxaRadius.key)) else Modifier),
+        shape = RoundedCornerShape(VoxaRadius.key),
+        color = if (isGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
+        border = if (focused.value) {
+            androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            androidx.compose.foundation.BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            )
+        }
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
+                .height(52.dp)
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -62,8 +73,9 @@ fun SearchBarRow(
                 onValueChange = onQueryChange,
                 modifier = Modifier
                     .weight(1f)
-                    .height(50.dp)
-                    .fillMaxWidth(),
+                    .height(52.dp)
+                    .fillMaxWidth()
+                    .onFocusChanged { focused.value = it.isFocused },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
                     color = MaterialTheme.colorScheme.onSurface

@@ -16,9 +16,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CallMade
 import androidx.compose.material.icons.automirrored.filled.CallMissed
@@ -48,6 +48,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.voxa.sip.data.model.CallDirection
 import com.voxa.sip.data.model.CallLogEntry
@@ -59,6 +62,9 @@ import com.voxa.sip.ui.screens.cleanUri
 import com.voxa.sip.ui.screens.call.formatDuration
 import com.voxa.sip.ui.theme.GlassMode
 import com.voxa.sip.ui.theme.LocalGlassMode
+import com.voxa.sip.ui.theme.VoxaEmerald
+import com.voxa.sip.ui.theme.VoxaRadius
+import com.voxa.sip.ui.theme.VoxaSpace
 import com.voxa.sip.ui.theme.glass
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -94,11 +100,11 @@ fun CallLogItem(
 
     Surface(
         color = if (isGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(VoxaRadius.key),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 4.dp)
-            .then(if (isGlass) Modifier.glass(RoundedCornerShape(20.dp)) else Modifier)
+            .padding(horizontal = VoxaSpace.lg, vertical = 3.dp)
+            .then(if (isGlass) Modifier.glass(RoundedCornerShape(VoxaRadius.key)) else Modifier)
     ) {
         Row(
             modifier = Modifier
@@ -107,18 +113,18 @@ fun CallLogItem(
                     onClick = onClick,
                     onLongClick = { expanded = true }
                 )
-                .padding(horizontal = 12.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ContactAvatar(
                 name = callerName,
                 photoUri = contact?.photoUri,
-                size = 46.dp,
+                size = 44.dp,
                 backgroundColor = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer
             )
 
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(VoxaSpace.md))
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -133,7 +139,7 @@ fun CallLogItem(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(3.dp))
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -148,14 +154,14 @@ fun CallLogItem(
                         contentDescription = null,
                         tint = when {
                             entry.missed -> MaterialTheme.colorScheme.error
-                            entry.direction == CallDirection.INCOMING -> com.voxa.sip.ui.theme.VoxaEmerald
-                            else         -> MaterialTheme.colorScheme.primary
+                            entry.direction == CallDirection.INCOMING -> VoxaEmerald
+                            else         -> MaterialTheme.colorScheme.onSurfaceVariant
                         },
                         modifier = Modifier.size(14.dp)
                     )
-                    val durationSuffix = if (entry.missed) "" else " • ${formatDuration(entry.durationSeconds)}"
+                    val durationSuffix = if (entry.missed) "" else " · ${formatDuration(entry.durationSeconds)}"
                     Text(
-                        text = "$viaLabel • $timeStr$durationSuffix",
+                        text = "$viaLabel · $timeStr$durationSuffix",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -164,13 +170,13 @@ fun CallLogItem(
                 }
             }
 
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(VoxaSpace.sm))
 
             Surface(
                 onClick = onCall,
-                shape = androidx.compose.foundation.shape.CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                modifier = Modifier.size(40.dp)
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(44.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -244,26 +250,37 @@ fun EmptyLogPrompt() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 80.dp),
+            .padding(horizontal = VoxaSpace.xl, vertical = 64.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
-                imageVector = Icons.Default.Call,
-                contentDescription = null,
-                modifier = Modifier.size(64.dp),
-                tint = MaterialTheme.colorScheme.outline
-            )
-            Spacer(Modifier.height(12.dp))
+            Box(
+                modifier = Modifier
+                    .size(76.dp)
+                    .clip(RoundedCornerShape(VoxaRadius.key))
+                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Call,
+                    contentDescription = null,
+                    modifier = Modifier.size(32.dp),
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            }
+            Spacer(Modifier.height(VoxaSpace.lg))
             Text(
-                "No recent calls",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                "No calls yet",
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface
             )
+            Spacer(Modifier.height(6.dp))
             Text(
-                "Add a SIP account in Settings to get started",
+                "Your recents show up here after your first call. Add a SIP account in Settings to get started.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.outline
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(max = 300.dp)
             )
         }
     }

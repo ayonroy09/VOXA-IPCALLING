@@ -261,6 +261,7 @@ fun HomeScreen(
                             onShowNumberPicker = { activeContactForNumberPicker = it },
                             onEntryClick = { activeHistoryEntryForDetail = it },
                             onEditBeforeCall = onEditBeforeCall,
+                            onNavigateToAccounts = onNavigateToAccounts,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .widthIn(max = 640.dp)
@@ -283,6 +284,7 @@ fun HomeScreen(
                     onShowNumberPicker = { activeContactForNumberPicker = it },
                     onEntryClick = { activeHistoryEntryForDetail = it },
                     onEditBeforeCall = onEditBeforeCall,
+                    onNavigateToAccounts = onNavigateToAccounts,
                     modifier = if (isWide) {
                         Modifier
                             .align(Alignment.TopCenter)
@@ -335,6 +337,7 @@ private fun HomeLogList(
     onShowNumberPicker: (Contact) -> Unit,
     onEntryClick: (CallLogEntry) -> Unit,
     onEditBeforeCall: (String) -> Unit,
+    onNavigateToAccounts: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -346,13 +349,22 @@ private fun HomeLogList(
         modifier = modifier.navigationBarsPadding(),
         contentPadding = PaddingValues(bottom = 112.dp)
     ) {
+        if (searchQuery.isBlank()) {
+            item(key = "line_card") {
+                LineCard(
+                    accounts = accounts,
+                    onMakeCall = { onEditBeforeCall("") },
+                    onFixAccount = { onNavigateToAccounts() }
+                )
+            }
+        }
         if (showFavoritesInline && searchQuery.isBlank() && favoriteContacts.isNotEmpty()) {
             item {
                 Text(
                     text = "Favorites",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp)
                 )
             }
             item {
@@ -383,9 +395,9 @@ private fun HomeLogList(
                 item {
                     Text(
                         text = "Contacts",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp)
                     )
                 }
                 items(searchContacts, key = { "search_" + it.id }) { contact ->
@@ -409,9 +421,9 @@ private fun HomeLogList(
                 item {
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp)
                     )
                 }
                 items(entries, key = { it.mainEntry.id }) { group ->

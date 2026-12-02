@@ -48,6 +48,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.voxa.sip.data.model.Contact
 import com.voxa.sip.ui.screens.clickableWithRipple
+import com.voxa.sip.ui.theme.VoxaAmber
+import com.voxa.sip.ui.theme.VoxaSignal
 import com.voxa.sip.ui.theme.glass
 
 /**
@@ -224,7 +226,7 @@ fun ContactItem(
                             Icon(
                                 Icons.Default.Star,
                                 contentDescription = if (isFav) "Remove from favorites" else "Add to favorites",
-                                tint = if (isFav) Color(0xFFFFC107) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = if (isFav) VoxaAmber else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(22.dp)
                             )
                         }

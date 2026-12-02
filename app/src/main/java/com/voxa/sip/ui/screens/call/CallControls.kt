@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bluetooth
@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import com.voxa.sip.data.model.AudioDeviceMode
 import com.voxa.sip.data.model.CallSession
 import com.voxa.sip.ui.screens.clickableNoRipple
+import com.voxa.sip.ui.theme.VoxaCoral
+import com.voxa.sip.ui.theme.VoxaRadius
 
 @Composable
 fun CallControls(
@@ -77,7 +79,7 @@ fun CallControls(
                 icon = if (session.isMuted) Icons.Default.MicOff else Icons.Default.Mic,
                 label = if (session.isMuted) "Unmute" else "Mute",
                 active = session.isMuted,
-                activeColor = Color(0xFF35B978),
+                activeColor = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1f),
                 photoMode = photoMode,
                 onClick = onMute
@@ -86,7 +88,7 @@ fun CallControls(
                 icon = audioIcon,
                 label = audioLabel,
                 active = audioDeviceMode != AudioDeviceMode.EARPIECE,
-                activeColor = Color(0xFF35B978),
+                activeColor = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1f),
                 photoMode = photoMode,
                 onClick = onSpeaker
@@ -99,7 +101,7 @@ fun CallControls(
                     else -> "Record"
                 },
                 active = session.isRecording || session.isRecordingPending,
-                activeColor = Color(0xFFE05252),
+                activeColor = VoxaCoral,
                 enabled = true,
                 modifier = Modifier.weight(1f),
                 photoMode = photoMode,
@@ -138,7 +140,7 @@ fun CallControlButton(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(60.dp)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(VoxaRadius.key))
                 .then(if (enabled) Modifier.clickableNoRipple { onClick() } else Modifier)
         ) {
             if (applyGlass) {

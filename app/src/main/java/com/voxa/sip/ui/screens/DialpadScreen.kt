@@ -71,6 +71,7 @@ import com.voxa.sip.ui.screens.dialpad.DialpadKeypad
 import com.voxa.sip.ui.screens.dialpad.SuggestedContactRow
 import com.voxa.sip.ui.screens.dialpad.T9_MAP
 import com.voxa.sip.ui.theme.ForestGreen
+import com.voxa.sip.ui.theme.VoxaElevation
 import com.voxa.sip.ui.theme.VoxaRadius
 import kotlinx.coroutines.awaitCancellation
 
@@ -250,10 +251,13 @@ fun DialpadScreen(
                         )
 
                         val callAction = {
-                            if (dialString.isEmpty() && !lastDialedNumber.isNullOrEmpty()) {
-                                vm.setDialString(androidx.compose.ui.text.input.TextFieldValue(lastDialedNumber!!))
-                            } else if (dialString.isNotEmpty()) {
-                                vm.makeCall()
+                            val last = lastDialedNumber
+                            when {
+                                dialString.isNotEmpty() -> vm.makeCall()
+                                !last.isNullOrEmpty() -> {
+                                    vm.setDialString(androidx.compose.ui.text.input.TextFieldValue(last))
+                                    vm.makeCall(last)
+                                }
                             }
                         }
 
@@ -402,10 +406,10 @@ fun DialpadScreen(
                             .verticalScroll(rememberScrollState())
                     ) {
                         Text(
-                            text = "Most Called",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp)
+                            text = "Most called",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 8.dp)
                         )
                         mostCalled.forEach { contact ->
                             key(contact.id) {
@@ -444,9 +448,13 @@ fun DialpadScreen(
 
             // ── Expressive Material 3 Bottom Dialpad Card (clean single navigationBarsPadding) ──
             androidx.compose.material3.Surface(
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(
+                    topStart = VoxaRadius.sheet,
+                    topEnd = VoxaRadius.sheet
+                ),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
-                tonalElevation = 2.dp,
+                tonalElevation = 0.dp,
+                shadowElevation = VoxaElevation.high,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -564,10 +572,13 @@ fun DialpadScreen(
                     )
 
                     val callAction = {
-                        if (dialString.isEmpty() && !lastDialedNumber.isNullOrEmpty()) {
-                            vm.setDialString(androidx.compose.ui.text.input.TextFieldValue(lastDialedNumber!!))
-                        } else if (dialString.isNotEmpty()) {
-                            vm.makeCall()
+                        val last = lastDialedNumber
+                        when {
+                            dialString.isNotEmpty() -> vm.makeCall()
+                            !last.isNullOrEmpty() -> {
+                                vm.setDialString(androidx.compose.ui.text.input.TextFieldValue(last))
+                                vm.makeCall(last)
+                            }
                         }
                     }
 
@@ -578,17 +589,17 @@ fun DialpadScreen(
                         onZeroLongPress = { vm.dialPad('+') },
                         onCallClick = if (keypadDesign == KeypadDesign.Ring) callAction else null
                     )
-
                     if (keypadDesign != KeypadDesign.Ring) {
                         Spacer(Modifier.height(12.dp))
 
                         Surface(
                             onClick = callAction,
-                            shape = RoundedCornerShape(VoxaRadius.pill),
+                            shape = RoundedCornerShape(VoxaRadius.key),
                             color = MaterialTheme.colorScheme.primary,
+                            shadowElevation = VoxaElevation.mid,
                             modifier = Modifier
-                                .width(if (isWide) 260.dp else 208.dp)
-                                .height(64.dp)
+                                .width(if (isWide) 260.dp else 224.dp)
+                                .height(60.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxSize(),
@@ -599,11 +610,11 @@ fun DialpadScreen(
                                     imageVector = Icons.Default.Call,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(21.dp)
                                 )
                                 Spacer(Modifier.width(10.dp))
                                 Text(
-                                    text = "Call",
+                                    text = if (dialString.isEmpty() && !lastDialedNumber.isNullOrEmpty()) "Call again" else "Call",
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = MaterialTheme.colorScheme.onPrimary
                                 )

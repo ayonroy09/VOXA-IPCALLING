@@ -66,6 +66,7 @@ import com.voxa.sip.ui.screens.call.InCallDialpad
 import com.voxa.sip.ui.screens.call.PulsingStateLabel
 import com.voxa.sip.ui.screens.call.formatDuration
 import com.voxa.sip.ui.theme.EndRed
+import com.voxa.sip.ui.theme.VoxaRadius
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -278,7 +279,7 @@ fun CallScreen(vm: SipViewModel, session: CallSession) {
                         modifier = Modifier
                             .width(160.dp)
                             .height(56.dp)
-                            .clip(RoundedCornerShape(28.dp))
+                            .clip(RoundedCornerShape(VoxaRadius.key))
                             .background(EndRed)
                             .clickableNoRipple {
                                 if (isEndingCall) vm.forceEndCall() else vm.hangup()
@@ -408,8 +409,11 @@ private fun CallHeader(
         animationSpec = infiniteRepeatable(tween(1400), RepeatMode.Reverse),
         label = "glow_scale"
     )
+    val accent = MaterialTheme.colorScheme.primary
     val avatarColors = listOf(
-        Color(0xFF1E6B3C), Color(0xFF1769AA), Color(0xFF8E4A9B), Color(0xFFB05A2B), Color(0xFF4E5D8A)
+        MaterialTheme.colorScheme.primary,
+        MaterialTheme.colorScheme.tertiary,
+        MaterialTheme.colorScheme.secondary
     )
     val avatarColor = avatarColors[(avatarName.hashCode() and Int.MAX_VALUE) % avatarColors.size]
     val routeLabel = when (audioDeviceMode) {
@@ -448,11 +452,11 @@ private fun CallHeader(
                             modifier = Modifier
                                 .size(glowRingSize)
                                 .scale(glowScale)
-                                .border(glowRingWidth, Color(0xFF35B978).copy(alpha = 0.18f), CircleShape)
+                                .border(glowRingWidth, accent.copy(alpha = 0.16f), CircleShape)
                         )
                         AudioWaveform(
                             modifier = Modifier.fillMaxWidth(),
-                            color = Color(0xFF35B978).copy(alpha = 0.65f),
+                            color = accent.copy(alpha = 0.6f),
                             waveHeight = if (compact) 28.dp else 42.dp
                         )
                     } else {
@@ -526,10 +530,13 @@ private fun CallHeader(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp),
-        shape = RoundedCornerShape(28.dp),
-        color = if (photoMode) Color.Black.copy(alpha = 0.48f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-        border = if (photoMode) BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)) else null,
-        tonalElevation = if (photoMode) 0.dp else 4.dp
+        shape = RoundedCornerShape(VoxaRadius.card),
+        color = if (photoMode) Color.Black.copy(alpha = 0.48f) else MaterialTheme.colorScheme.surfaceContainerLow,
+        border = if (photoMode) BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)) else BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        ),
+        tonalElevation = 0.dp
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 20.dp, vertical = if (compact) 12.dp else 20.dp),
@@ -576,9 +583,10 @@ private fun RippleRings(ringFrameSize: androidx.compose.ui.unit.Dp = 152.dp, inn
 
     // Two concentric rings expand outward from the avatar with a staggered delay
     // to create a continuous "ping" ripple effect.
+    val ringColor = MaterialTheme.colorScheme.primary
     Box(contentAlignment = Alignment.Center, modifier = Modifier.size(ringFrameSize)) {
-        RippleRing(scale = ring1Scale, alpha = ring1Alpha, ringColor = Color(0xFF35B978), size = innerSize)
-        RippleRing(scale = ring2Scale, alpha = ring2Alpha, ringColor = Color(0xFF35B978), size = innerSize)
+        RippleRing(scale = ring1Scale, alpha = ring1Alpha, ringColor = ringColor, size = innerSize)
+        RippleRing(scale = ring2Scale, alpha = ring2Alpha, ringColor = ringColor, size = innerSize)
     }
 }
 

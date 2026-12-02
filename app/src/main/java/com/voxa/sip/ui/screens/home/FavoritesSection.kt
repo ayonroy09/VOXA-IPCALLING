@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
@@ -24,9 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,8 +33,10 @@ import coil.compose.AsyncImage
 import com.voxa.sip.data.model.Contact
 import com.voxa.sip.ui.screens.clickableNoRipple
 import com.voxa.sip.ui.screens.clickableWithRipple
-import com.voxa.sip.ui.theme.GlassMode
-import com.voxa.sip.ui.theme.LocalGlassMode
+import com.voxa.sip.ui.theme.VoxaElevation
+import com.voxa.sip.ui.theme.VoxaRadius
+import com.voxa.sip.ui.theme.VoxaSignal
+import com.voxa.sip.ui.theme.VoxaSpace
 
 @Composable
 fun FavoriteContactsRow(
@@ -44,8 +45,8 @@ fun FavoriteContactsRow(
     onRemove: (Contact) -> Unit
 ) {
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(horizontal = VoxaSpace.lg),
+        horizontalArrangement = Arrangement.spacedBy(VoxaSpace.sm)
     ) {
         items(favorites, key = { it.id }) { contact ->
             FavoriteContactChip(
@@ -63,73 +64,63 @@ fun FavoriteContactChip(
     onCall: () -> Unit,
     onRemove: () -> Unit
 ) {
-    val glassMode = LocalGlassMode.current
-    val isQuartz = glassMode == GlassMode.Quartz
-    val chipTextColor = when {
-        glassMode != GlassMode.None && !isQuartz -> Color.White
-        glassMode != GlassMode.None && isQuartz -> Color.Black
-        else -> MaterialTheme.colorScheme.onSurface
-    }
-
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.width(68.dp)
+        modifier = Modifier.width(72.dp)
     ) {
         Box(
-            modifier = Modifier.size(56.dp)
+            modifier = Modifier.size(58.dp)
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .clip(RoundedCornerShape(VoxaRadius.field))
+                    .background(MaterialTheme.colorScheme.secondaryContainer)
                     .clickableWithRipple { onCall() },
                 contentAlignment = Alignment.Center
             ) {
                 if (contact.photoUri != null) {
                     AsyncImage(
                         model = contact.photoUri,
-                        contentDescription = null,
+                        contentDescription = "Call ${contact.name}",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
                     Text(
-                        text = contact.name.take(1).uppercase(),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = chipTextColor
+                        text = contact.name.trim().take(1).uppercase(),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                 }
             }
             Surface(
                 shape = CircleShape,
-                color = if (isQuartz) Color.Black else MaterialTheme.colorScheme.surface,
-                shadowElevation = 2.dp,
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = VoxaElevation.low,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .size(22.dp)
+                    .size(24.dp)
                     .clickableNoRipple { onRemove() }
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Default.Star,
-                        contentDescription = "Remove from favorites",
-                        tint = Color(0xFFFFC107),
+                        contentDescription = "Remove ${contact.name} from favorites",
+                        tint = VoxaSignal.amber,
                         modifier = Modifier.size(14.dp)
                     )
                 }
             }
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
             text = contact.name,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            color = chipTextColor,
-            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.fillMaxWidth()
         )
     }

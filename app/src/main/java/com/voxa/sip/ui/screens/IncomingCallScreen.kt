@@ -42,7 +42,8 @@ import com.voxa.sip.ui.screens.call.CallEncryptionBadge
 import com.voxa.sip.ui.screens.call.CallEncryptionDetailsSheet
 import com.voxa.sip.ui.screens.call.PulsingStateLabel
 import com.voxa.sip.ui.theme.EndRed
-import com.voxa.sip.ui.theme.ForestGreen
+import com.voxa.sip.ui.theme.VoxaCoral
+import com.voxa.sip.ui.theme.VoxaRadius
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -82,8 +83,11 @@ fun IncomingCallScreen(vm: SipViewModel, session: CallSession) {
     val displayName = resolvedContact?.name ?: vm.cleanDisplayName(session.remoteDisplayName, session.remoteUri)
 
     // Fallback avatar color derived from the caller's name — same palette as the dialing screen.
+    val accent = MaterialTheme.colorScheme.primary
     val avatarColors = listOf(
-        Color(0xFF1E6B3C), Color(0xFF1769AA), Color(0xFF8E4A9B), Color(0xFFB05A2B), Color(0xFF4E5D8A)
+        MaterialTheme.colorScheme.primary,
+        MaterialTheme.colorScheme.tertiary,
+        MaterialTheme.colorScheme.secondary
     )
     val avatarColor = avatarColors[(displayName.hashCode() and Int.MAX_VALUE) % avatarColors.size]
 
@@ -272,13 +276,13 @@ fun IncomingCallScreen(vm: SipViewModel, session: CallSession) {
                         Icon(
                             Icons.Default.CallEnd,
                             contentDescription = null,
-                            tint = if (offsetX < -40) EndRed else EndRed.copy(alpha = 0.4f),
+                            tint = if (offsetX < -40) VoxaCoral else VoxaCoral.copy(alpha = 0.4f),
                             modifier = Modifier.size(32.dp).let { if (offsetX <= 0) it.graphicsLayer(scaleX = scale, scaleY = scale) else it }
                         )
                         Icon(
                             Icons.Default.Call,
                             contentDescription = null,
-                            tint = if (offsetX > 40) ForestGreen else ForestGreen.copy(alpha = 0.4f),
+                            tint = if (offsetX > 40) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
                             modifier = Modifier.size(32.dp).let { if (offsetX >= 0) it.graphicsLayer(scaleX = scale, scaleY = scale) else it }
                         )
                     }
@@ -316,13 +320,13 @@ fun IncomingCallScreen(vm: SipViewModel, session: CallSession) {
 
                         Box(
                             modifier = Modifier
-                                .shadow(elevation = 12.dp, shape = CircleShape)
+                                .shadow(elevation = 12.dp, shape = RoundedCornerShape(VoxaRadius.key))
                                 .size(96.dp)
-                                .clip(CircleShape)
+                                .clip(RoundedCornerShape(VoxaRadius.key))
                                 .background(
                                     when {
                                         offsetX < -40 -> EndRed
-                                        offsetX > 40 -> ForestGreen
+                                        offsetX > 40 -> MaterialTheme.colorScheme.primary
                                         isDarkOrObsidian -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
                                         else -> MaterialTheme.colorScheme.surfaceVariant
                                     }
@@ -351,7 +355,7 @@ fun IncomingCallScreen(vm: SipViewModel, session: CallSession) {
                                 contentDescription = null,
                                 tint = if (isDarkOrObsidian) Color.White else when {
                                     offsetX < -40 -> EndRed
-                                    else -> ForestGreen
+                                    else -> MaterialTheme.colorScheme.primary
                                 },
                                 modifier = Modifier.size(36.dp)
                             )
@@ -399,10 +403,10 @@ fun IncomingCallScreen(vm: SipViewModel, session: CallSession) {
                         IconButton(
                             onClick = { vm.answerCall() },
                             modifier = Modifier
-                                .shadow(8.dp, CircleShape)
+                                .shadow(8.dp, RoundedCornerShape(VoxaRadius.key))
                                 .size(64.dp)
-                                .clip(CircleShape)
-                                .background(ForestGreen)
+                                .clip(RoundedCornerShape(VoxaRadius.key))
+                                .background(MaterialTheme.colorScheme.primary)
                         ) {
                             Icon(
                                 Icons.Default.Call,
@@ -438,6 +442,7 @@ fun IncomingCallScreen(vm: SipViewModel, session: CallSession) {
  */
 @Composable
 private fun IncomingRippleRings() {
+    val accent = MaterialTheme.colorScheme.primary
     val transition = rememberInfiniteTransition(label = "incoming_ripple")
 
     // Ring 1 — expands & fades.
@@ -468,8 +473,8 @@ private fun IncomingRippleRings() {
     )
 
     Box(contentAlignment = Alignment.Center, modifier = Modifier.size(180.dp)) {
-        IncomingRippleRing(scale = ring1Scale, alpha = ring1Alpha, ringColor = Color(0xFF35B978))
-        IncomingRippleRing(scale = ring2Scale, alpha = ring2Alpha, ringColor = Color(0xFF35B978))
+        IncomingRippleRing(scale = ring1Scale, alpha = ring1Alpha, ringColor = accent)
+        IncomingRippleRing(scale = ring2Scale, alpha = ring2Alpha, ringColor = accent)
     }
 }
 

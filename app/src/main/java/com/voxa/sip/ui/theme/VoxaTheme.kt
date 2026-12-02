@@ -28,7 +28,7 @@ enum class GlassMode { None, Obsidian, Quartz }
 val LocalGlassMode = staticCompositionLocalOf { GlassMode.None }
 val LocalGlassAlpha = staticCompositionLocalOf { 0.65f }
 
-// ── Voxa "Signal" palette (4.4) — one jade accent on warm ink neutrals ──────
+// ── Voxa "Soft Dial" palette (4.5) — one forest accent on warm paper ────────
 // Role names below are kept for existing call sites; the hues now come from
 // VoxaSignal, so a screen never needs a literal colour of its own.
 // Status colours are resolved against the surface they sit on: the hue that
@@ -44,8 +44,11 @@ val VoxaTeal: Color                  // Media-only encryption
     @Composable @ReadOnlyComposable get() = if (onLightSurface()) VoxaSignal.teal else VoxaSignal.tealDark
 val VoxaBlue          = VoxaSignal.jade   // Primary action (legacy name)
 val VoxaBlueDark      = VoxaSignal.jadeDark
-val VoxaAmber         = VoxaSignal.amber  // Hold / Unencrypted warning
-val EndRed            = VoxaSignal.coral  // Hangup / Error
+val VoxaAmber: Color                 // Hold / Unencrypted warning
+    @Composable @ReadOnlyComposable get() = if (onLightSurface()) VoxaSignal.amber else VoxaSignal.amberDark
+val VoxaCoral: Color                 // End / failure used as a foreground tint
+    @Composable @ReadOnlyComposable get() = if (onLightSurface()) VoxaSignal.coral else VoxaSignal.coralDark
+val EndRed            = VoxaSignal.coral  // Hangup fill (always carries white text)
 val ForestGreen: Color               // Answer / live, alias of VoxaEmerald
     @Composable @ReadOnlyComposable get() = VoxaEmerald
 val SageBackground    = VoxaSignal.paper
@@ -62,7 +65,7 @@ private val LightColors = lightColorScheme(
     onPrimaryContainer = VoxaSignal.onJadeContainer,
     secondary          = VoxaSignal.emerald,
     onSecondary        = Color.White,
-    secondaryContainer = Color(0xFFD6F3E7),
+    secondaryContainer = VoxaSignal.jadeContainer,
     onSecondaryContainer = VoxaSignal.onJadeContainer,
     background         = VoxaSignal.paper,
     onBackground       = VoxaSignal.ink,
@@ -121,8 +124,8 @@ private val QuartzColors = lightColorScheme(
     surfaceVariant     = VoxaSignal.paperMid,
     onSurfaceVariant   = VoxaSignal.inkMuted,
     surfaceContainerLow     = Color(0xCCFFFFFF),
-    surfaceContainer        = Color(0xD9FAFBF8),
-    surfaceContainerHigh    = Color(0xE6EFF2EB),
+    surfaceContainer        = Color(0xD9F9F6EF),
+    surfaceContainerHigh    = Color(0xE6EDE8DE),
     outline            = Color(0x33000000),
     outlineVariant     = Color(0x22000000),
     error              = EndRed,
@@ -137,16 +140,17 @@ private val ObsidianColors = darkColorScheme(
     secondary          = VoxaSignal.emeraldDark,
     background         = Color.Transparent,
     onBackground       = VoxaSignal.chalk,
-    surface            = Color(0xCC101715),
+    surface            = Color(0xCC1C1A16),
     onSurface          = VoxaSignal.chalk,
     surfaceVariant     = VoxaSignal.nightMid,
     onSurfaceVariant   = VoxaSignal.chalkMuted,
-    surfaceContainerLow     = Color(0xCC101715),
-    surfaceContainer        = Color(0xD9151E1A),
-    surfaceContainerHigh    = Color(0xE61B2521),
+    surfaceContainerLow     = Color(0xCC1C1A16),
+    surfaceContainer        = Color(0xD924221C),
+    surfaceContainerHigh    = Color(0xE62C2922),
     outline            = Color(0x33FFFFFF),
     outlineVariant     = Color(0x22FFFFFF),
-    error              = EndRed,
+    error              = VoxaSignal.coralDark,
+    onError            = Color(0xFF3B0705),
 )
 
 data class ThemeSchemePreview(
