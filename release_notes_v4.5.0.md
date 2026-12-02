@@ -38,6 +38,15 @@ Status colours keep light/dark pairs so they are readable on both surfaces:
 emerald `#26664B` / `#7FD1A6`, teal `#1F5F66` / `#8FD6D2`, amber `#8A5A12` / `#F0C173`,
 coral `#B3302C` / `#FF9A91`.
 
+## Fixed during review of the redesign
+
+- Status colours that were still fixed light-theme hues now resolve per surface:
+  amber and coral (new `VoxaAmber` / `VoxaCoral` getters), and the Obsidian scheme's
+  `error` no longer uses the 3:1 light coral on a night background.
+- The favourite star, the record control and the decline affordance follow those pairs.
+- The dialpad's "Call again" now actually places the call instead of only filling the
+  field, and the line card no longer says "calls are encrypted" for optional SRTP.
+
 ## Unchanged on purpose
 
 - The Google Phone / Android Telecom bridge stays **experimental**, off by default, and
