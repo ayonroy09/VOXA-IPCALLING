@@ -14,14 +14,14 @@
 - **Notifications, ringtone & FGS lifecycle:** Preserved ongoing confirmed call notifications under DND while muting ringing alerts, assigned unique notification action request codes, added `RingtoneSessionId` guards + interruption-filter checks in `SipRingtonePlayer`, and handled `SipService.onTimeout()` + Doze heartbeat stop when no accounts are enabled.
 
 ## Security, Storage & Utilities
-- **Crypto & DataStore safety:** Synchronized `CryptoHelper` AndroidKeyStore initialization, validated KDF/salt/IV/tag bounds on `.voxabackup` import, made `AccountRepository` mutations atomic inside `dataStore.edit`, and cleared ringtone/DND/vibrate/photo settings cleanly in `resetSettings()`.
+- **Crypto & DataStore safety:** Synchronized `CryptoHelper` AndroidKeyStore initialization, validated KDF/salt/IV/tag bounds on `.voxabackup` import, made `AccountRepository` mutations atomic inside `dataStore.edit`, cleared ringtone/DND/vibrate/photo settings cleanly in `resetSettings()`, and added batched `CallLogRepository.insertAll(entries)` retaining the 500-entry limit.
 - **Emulator false-positive & lookup fixes:** Fixed `DeviceUtil` `"nox"` substring falsely matching Samsung `"knox"` (`matchesEmulatorMarkers`), separated exact vs. 6-digit suffix phone lookups and removed init `runBlocking` in `ContactsRepository`, made `SipLogger` concurrency-safe, and hardened `BalanceRepository` host normalization & custom HTTPS URL validation.
 
 ## Soft Dial UI & In-App Docs
 - **In-call Hold & rotation-safe timer:** Added a **Hold / Resume** control (`CallControls` + amber Hold badge) and timestamp-based call duration timer (`startedAtMs`) with tabular digits (`tnum`).
-- **Design & accessibility polish:** Fixed `ObsidianColors.onPrimary` contrast, preserved navigation state on theme/font changes (`VoxaTheme`), refreshed `ThemeSettingsScreen` miniature Soft Dial previews, enabled SIP URI pasting in `DialpadScreen`, aligned status/feature accents to `VoxaTheme` / `VoxaSignal` pairs, and synced `AboutScreen`, `PrivacyPolicyScreen`, `FeaturesScreen`, and repo docs to `4.7.0`.
+- **Design & accessibility polish:** Fixed `ObsidianColors.onPrimary` contrast, resolved the `NonObservableLocale` lint error in `RecordingsScreen`, preserved navigation state on theme/font changes (`VoxaTheme`), refreshed `ThemeSettingsScreen` miniature Soft Dial previews, updated `DialpadStyleScreen` & `ContactsScreen` adaptive layouts and tokens, enabled SIP URI pasting in `DialpadScreen`, aligned status/feature accents to `VoxaTheme` / `VoxaSignal` pairs, and synced `AboutScreen`, `PrivacyPolicyScreen`, `FeaturesScreen`, and repo docs to `4.7.0`.
 
 ## Checks
-- `./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug`
-- Added 5 new unit tests in `app/src/test/java/com/voxa/sip/RoutineAuditTest.kt` (`EchoControl`, `DeviceUtil.matchesEmulatorMarkers`, `BalanceRepository`, `SipLogger`, `UpdateChecker`).
+- `./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug` (63/63 unit tests across 9 suites)
+- Added 9 new unit tests across `app/src/test/java/com/voxa/sip/RoutineAuditTest.kt` and `app/src/test/java/com/voxa/sip/PureJvmEdgeCasesTest.kt` (`EchoControl`, `DeviceUtil.matchesEmulatorMarkers`, `BalanceRepository`, `SipLogger`, `UpdateChecker`, `CallRedirectionPolicy`, `AppDatabase` migrations, and `CallEncryptionHelper`).
 - Not verified on a physical Android device in this environment (live Bluetooth LE routing, Hold/Resume signaling, Google Phone call header, and on-device idle battery stats require hardware verification).

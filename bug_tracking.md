@@ -10,7 +10,7 @@
 - [x] Telecom edge races: `VoxaCallRedirectionService` targeting `SELF_MANAGED` handle, `SipConnectionService` hold before confirmed & cold-start account readiness, `CallChooserActivity` config rotation state loss → fixed
 - [x] `SipServiceNotification` hiding confirmed calls during DND & reusing PendingIntent `requestCode` → fixed; suppressed duplicate Voxa missed-call notification when Google Phone logs call
 - [x] Non-atomic DataStore edits, `ContactsRepository` `init` `runBlocking` + 6-digit suffix shadowing exact match, `CryptoHelper` KeyStore race, `SipLogger` unsynchronized date format → fixed
-- [x] `CallScreen` missing Hold button & timer resetting on rotation → added Hold/Resume control and `startedAtMs` timer derivation; fixed `ObsidianColors.onPrimary`, `VoxaTheme` state reset on theme change, and Soft Dial token alignment across screens
+- [x] `CallScreen` missing Hold button & timer resetting on rotation → added Hold/Resume control and `startedAtMs` timer derivation; fixed `ObsidianColors.onPrimary`, `VoxaTheme` state reset on theme change, `NonObservableLocale` lint error in `RecordingsScreen`, and Soft Dial token alignment across `DialpadStyleScreen`/`ContactsScreen` and remaining screens
 - [x] Update `UpdateChecker.kt` GitHub repository URL before public release → verified pointing to `ayonroy09/VOXA-IPCALLING`
 
 ## Previously Resolved (v4.0.0–v4.6.1)

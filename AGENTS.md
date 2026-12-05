@@ -14,7 +14,7 @@ $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon
 ```
 - **Heap:** `gradle.properties` sets `org.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=1024m`. Do not lower it (512 MiB causes GC thrash during `:app:mergeExtDexDebug`).
-- **Definition of Done:** Never mark code edits complete until `:app:testDebugUnitTest` (currently 59/59 passing across 8 suites), `:app:assembleDebug`, AND `:app:lintDebug` exit `0`. Signed release builds run via `.github/workflows/release.yml` (`workflow_dispatch`) or local `keystore.properties`.
+- **Definition of Done:** Never mark code edits complete until `:app:testDebugUnitTest` (currently 63/63 passing across 9 suites), `:app:assembleDebug`, AND `:app:lintDebug` exit `0`. Signed release builds run via `.github/workflows/release.yml` (`workflow_dispatch`) or local `keystore.properties`.
 
 ## Non-Negotiable Technical Invariants
 
@@ -52,4 +52,4 @@ $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
 - **Google Phone / Telecom:** `app/src/main/java/com/voxa/sip/service/{TelecomHelper,SipConnectionService,VoxaCallRedirectionService,CallChooserActivity}.kt`
 - **Data & Security:** `app/src/main/java/com/voxa/sip/data/model/SipModels.kt`, `data/local/{AppDatabase,Converters,Entities}.kt`, `data/repository/{AccountRepository,BalanceRepository,CallLogRepository,ContactsRepository}.kt`, `util/{CryptoHelper,TlsCaHelper}.kt`
 - **UI (Compose M3 Soft Dial):** `app/src/main/java/com/voxa/sip/MainActivity.kt`, `ui/SipViewModel.kt`, `ui/theme/{VoxaTheme,VoxaTokens,VoxaTypography}.kt`, `ui/components/{AppBars,FloatingPillNavBar,AppMenuBottomSheet,StatusIndicators}.kt`, `ui/screens/{DialpadScreen,AccountsScreen,SettingsScreen,CallScreen,IncomingCallScreen,CallIntegrationSettingsScreen,FeaturesScreen,ContactsScreen}.kt`, `ui/screens/{home,dialpad,call}/*`
-- **Tests:** `app/src/test/java/com/voxa/sip/{VoxaPhase2Test,RoutineAuditTest,service/*Test,ui/screens/UtilsAndDialUriTest}.kt`
+- **Tests:** `app/src/test/java/com/voxa/sip/{VoxaPhase2Test,RoutineAuditTest,PureJvmEdgeCasesTest,service/*Test,ui/screens/UtilsAndDialUriTest}.kt`

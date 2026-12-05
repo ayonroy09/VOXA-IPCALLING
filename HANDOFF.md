@@ -1,6 +1,6 @@
 # Voxa v4.7.0 — Agent Handoff Summary
 
-**Last Verified Build:** `:app:testDebugUnitTest` (59/59 tests, 0 failures), `:app:assembleDebug`, `:app:lintDebug` — exit 0
+**Last Verified Build:** `:app:testDebugUnitTest` (63/63 tests, 0 failures), `:app:assembleDebug`, `:app:lintDebug` — exit 0
 **Package / Version:** `com.voxa.sip` — `versionCode 470`, `versionName "4.7.0"`
 
 ---
@@ -20,12 +20,12 @@ Comprehensive audit across SIP/audio engine, Telecom/push/service lifecycle, dat
   - Added `TYPE_BLE_HEADSET` routing (API 31+) in `SipAudioRouter` and `SipViewModel`; guarded Telecom `VoxaCallRedirectionService` and `SipConnectionService` hold/failure/cold-start edges (`onCreateOutgoingConnectionFailed`, account map wait, clear `isSystemDialerManaged` on failure).
   - Fixed `SipServiceNotification` DND gating for confirmed calls and unique pending-intent requestCodes; fixed `SipService` removed-account retry suppression, duplicate system-dialer missed call suppression, `onTimeout()`, Doze heartbeat stop when 0 accounts enabled, and initial `onAvailable` churn.
   - Added `ringtoneSessionId` race guard, system `interruptionFilter` DND check, and `destroy()` in `SipRingtonePlayer`.
-- **Data, Crypto & Utils (`AccountRepository.kt`, `BalanceRepository.kt`, `ContactsRepository.kt`, `CryptoHelper.kt`, `DeviceUtil.kt`, `SipLogger.kt`):**
-  - Made DataStore mutations atomic, deduplicated decrypted secrets post-decryption, cleared ringtone/DND/vibrate/photo settings in `resetSettings()`.
+- **Data, Crypto & Utils (`AccountRepository.kt`, `BalanceRepository.kt`, `CallLogRepository.kt`, `CallLogDao.kt`, `ContactsRepository.kt`, `CryptoHelper.kt`, `DeviceUtil.kt`, `SipLogger.kt`):**
+  - Made DataStore mutations atomic, deduplicated decrypted secrets post-decryption, cleared ringtone/DND/vibrate/photo settings in `resetSettings()`, and added batched `CallLogRepository.insertAll(entries)` retaining the 500-entry cap.
   - Fixed `DeviceUtil` `"nox"` false-matching Samsung `"knox"` (`matchesEmulatorMarkers`); made `SipLogger` thread-safe (`DateTimeFormatter` + `_logs.update`); synchronized KeyStore creation and validated KDF/salt/IV/tag bounds in `CryptoHelper`; hardened `BalanceRepository` (`lowercase()` before prefix removal, `URL.host`, no redirects); separated exact vs 6-digit suffix phone lookups and removed init `runBlocking` in `ContactsRepository`.
-- **ViewModel, Theme & Soft Dial UI (`SipViewModel.kt`, `MainActivity.kt`, `VoxaTheme.kt`, `CallScreen.kt`, `CallControls.kt`, `DialpadScreen.kt`, `DialpadKeypad.kt`, `LineCard.kt`, `IncomingCallScreen.kt`, `ThemeSettingsScreen.kt`, `FeaturesScreen.kt`, `AboutScreen.kt`, `PrivacyPolicyScreen.kt`, etc.):**
-  - Added **Hold / Resume** control (`CallControls` + amber Hold indicator), preserved elapsed call timer across rotation using `startedAtMs`, added tabular numerals (`tnum`), fixed `ObsidianColors.onPrimary`, removed `key(themeMode, clampedFont)` navigation state destruction, upgraded `ThemeSettingsScreen` miniature preview to reflect Soft Dial cards & dock, wired real `SipEngine.probeDtmf('1')`, implemented `resetSettings(context)`, and removed legacy hardcoded Material/Tailwind colors and stale `4.4`/`4.6.1` strings.
-- **Tests (`RoutineAuditTest.kt`):** Added 5 JVM unit tests covering `EchoControl`, `DeviceUtil.matchesEmulatorMarkers`, `BalanceRepository`, `SipLogger`, and `UpdateChecker` (**59/59 total passing**).
+- **ViewModel, Theme & Soft Dial UI (`SipViewModel.kt`, `MainActivity.kt`, `VoxaTheme.kt`, `CallScreen.kt`, `CallControls.kt`, `DialpadScreen.kt`, `DialpadKeypad.kt`, `DialpadStyleScreen.kt`, `ContactsScreen.kt`, `RecordingsScreen.kt`, `LineCard.kt`, `IncomingCallScreen.kt`, `ThemeSettingsScreen.kt`, `FeaturesScreen.kt`, `AboutScreen.kt`, `PrivacyPolicyScreen.kt`, etc.):**
+  - Added **Hold / Resume** control (`CallControls` + amber Hold indicator), preserved elapsed call timer across rotation using `startedAtMs`, added tabular numerals (`tnum`), fixed `ObsidianColors.onPrimary`, removed `key(themeMode, clampedFont)` navigation state destruction, upgraded `ThemeSettingsScreen` miniature preview to reflect Soft Dial cards & dock, wired real `SipEngine.probeDtmf('1')`, implemented `resetSettings(context)`, resolved `NonObservableLocale` in `RecordingsScreen`, aligned `DialpadStyleScreen` & `ContactsScreen` adaptive layouts, and removed legacy hardcoded Material/Tailwind colors and stale `4.4`/`4.6.1` strings.
+- **Tests (`RoutineAuditTest.kt`, `PureJvmEdgeCasesTest.kt`):** Added 9 new JVM unit tests covering `EchoControl`, `DeviceUtil.matchesEmulatorMarkers`, `BalanceRepository`, `SipLogger`, `UpdateChecker`, `CallRedirectionPolicy`, `AppDatabase` migrations, and `CallEncryptionHelper` (**63/63 total passing across 9 suites**).
 
 ---
 

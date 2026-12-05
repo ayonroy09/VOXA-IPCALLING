@@ -221,11 +221,11 @@ background mic capture — that was the one-way-audio P0 bug.
 ## 8. Tests & verification
 
 - JVM unit tests in `app/src/test/java/com/voxa/sip/`:
-  `VoxaPhase2Test`, `RoutineAuditTest`, `service/CallHangupResolverTest`,
-  `service/CaptureSourcePolicyTest`, `service/ForegroundServiceTypesTest`,
-  `service/IncomingCallFallbackPolicyTest`, `service/MicHealthPolicyTest`,
-  `ui/screens/UtilsAndDialUriTest` — 59 tests across 8 suites, all pure JVM logic
-  (no Robolectric / device harness required).
+  `VoxaPhase2Test`, `RoutineAuditTest`, `PureJvmEdgeCasesTest`,
+  `service/CallHangupResolverTest`, `service/CaptureSourcePolicyTest`,
+  `service/ForegroundServiceTypesTest`, `service/IncomingCallFallbackPolicyTest`,
+  `service/MicHealthPolicyTest`, `ui/screens/UtilsAndDialUriTest` — 63 tests
+  across 9 suites, all pure JVM logic (no Robolectric / device harness required).
 - Pattern: extract pure decision objects (`ForegroundServiceTypes`,
   `IncomingCallFallbackPolicy`, `CallHangupResolver`, `EchoControl`,
   `LivePcm`, `PcmRingBuffer`) and test them on the JVM.
