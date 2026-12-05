@@ -1,9 +1,9 @@
-# AGENTS.md — Voxa Android SIP Softphone (v4.6.1)
+# AGENTS.md — Voxa Android SIP Softphone (v4.7.0)
 
 ## Project Snapshot
-- **App:** Voxa (`com.voxa.sip`), `versionCode 461`, `versionName "4.6.1"`
-- **Stack:** Kotlin `2.3.10`, KSP `2.3.6`, AGP `9.1.1`, Gradle `9.9.1`, `compileSdk 36`, `targetSdk 35`, `minSdk 26`, Jetpack Compose (Material 3 Expressive, "Signal" design tokens in `ui/theme/VoxaTokens.kt`), Room v4 (explicit migrations), DataStore Preferences, PJSIP `2.18.0` (`app/libs/pjsua2-classes.jar` + `app/src/main/jniLibs/arm64-v8a/{libpjsua2.so,libc++_shared.so}`; static OpenSSL 3.3.2, libopus, WebRTC AEC built in).
-- **Deep Architecture Reference:** Read `HANDOFF.md` for current status and `APP_UNDERSTANDING.md` for historical PJSIP/device debugging context when touching low-level audio or SIP internals.
+- **App:** Voxa (`com.voxa.sip`), `versionCode 470`, `versionName "4.7.0"`
+- **Stack:** Kotlin `2.3.10`, KSP `2.3.6`, AGP `9.1.1`, Gradle `9.9.1`, `compileSdk 36`, `targetSdk 35`, `minSdk 26`, Jetpack Compose (Material 3 Expressive, "Soft Dial" design tokens in `ui/theme/VoxaTokens.kt`), Room v4 (explicit migrations), DataStore Preferences, PJSIP `2.18.0` (`app/libs/pjsua2-classes.jar` + `app/src/main/jniLibs/arm64-v8a/{libpjsua2.so,libc++_shared.so}`; static OpenSSL 3.3.2, libopus, WebRTC AEC built in).
+- **Deep Architecture Reference:** Read `HANDOFF.md` for current status and `APP_UNDERSTANDING.md` for architectural and historical PJSIP/device debugging context when touching low-level audio or SIP internals.
 
 ## Build, Test & Verification (Windows Host)
 Always use these exact paths on this machine (JDK 17 + Android SDK 36):
@@ -14,7 +14,7 @@ $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon
 ```
 - **Heap:** `gradle.properties` sets `org.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=1024m`. Do not lower it (512 MiB causes GC thrash during `:app:mergeExtDexDebug`).
-- **Definition of Done:** Never mark code edits complete until `:app:testDebugUnitTest` (currently 48/48 passing) AND `:app:assembleDebug` exit `0`. When asked for an APK deliverable, copy `app\build\outputs\apk\debug\app-debug.apk` to `C:\Users\Roy\Desktop\Voxa-v4.0.1.apk`.
+- **Definition of Done:** Never mark code edits complete until `:app:testDebugUnitTest` (currently 59/59 passing across 8 suites), `:app:assembleDebug`, AND `:app:lintDebug` exit `0`. Signed release builds run via `.github/workflows/release.yml` (`workflow_dispatch`) or local `keystore.properties`.
 
 ## Non-Negotiable Technical Invariants
 
@@ -47,9 +47,9 @@ $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
 - **Plain-English UX:** Keep user-facing settings free of raw VoIP jargon (`ICE`, `STUN`, `TURN`, `NAT traversal`) unless paired with a simple plain-English explanation in parentheses underneath. Keep `ic_notif_call.xml` a pure-white (`#FFFFFFFF`) monochrome silhouette.
 
 ## Key File Map
-- **SIP Engine & Transport:** `app/src/main/java/com/voxa/sip/service/{SipEngine,SipTransportManager,SipAccountDelegate,SipCallDelegate,SipAudioController,CallEncryptionHelper}.kt`
+- **SIP Engine & Audio:** `app/src/main/java/com/voxa/sip/service/{SipEngine,SipTransportManager,SipAccountDelegate,SipCallDelegate,SipAudioController,EchoControl,LiveCapturePort,CallEncryptionHelper}.kt`
 - **Service, Power & Push:** `app/src/main/java/com/voxa/sip/service/{SipService,SipServiceNotification,SipWakeLockManager,SipPushManager,SipKeepAliveReceiver,VoxaPushReceiver}.kt`
 - **Google Phone / Telecom:** `app/src/main/java/com/voxa/sip/service/{TelecomHelper,SipConnectionService,VoxaCallRedirectionService,CallChooserActivity}.kt`
-- **Data & Security:** `app/src/main/java/com/voxa/sip/data/model/SipModels.kt`, `data/repository/{AccountRepository,BalanceRepository,CallLogRepository}.kt`, `util/{CryptoHelper,TlsCaHelper}.kt`
-- **UI (Compose M3 Expressive):** `app/src/main/java/com/voxa/sip/MainActivity.kt`, `ui/SipViewModel.kt`, `ui/theme/{VoxaTheme,VoxaTypography}.kt`, `ui/components/{AppBars,FloatingPillNavBar,AppMenuBottomSheet,StatusIndicators}.kt`, `ui/screens/{DialpadScreen,AccountsScreen,SettingsScreen,CallScreen,IncomingCallScreen,CallIntegrationSettingsScreen,FeaturesScreen,ContactsScreen}.kt`, `ui/screens/home/*`
-- **Tests:** `app/src/test/java/com/voxa/sip/{VoxaPhase2Test,service/CallHangupResolverTest,ui/screens/UtilsAndDialUriTest}.kt`
+- **Data & Security:** `app/src/main/java/com/voxa/sip/data/model/SipModels.kt`, `data/local/{AppDatabase,Converters,Entities}.kt`, `data/repository/{AccountRepository,BalanceRepository,CallLogRepository,ContactsRepository}.kt`, `util/{CryptoHelper,TlsCaHelper}.kt`
+- **UI (Compose M3 Soft Dial):** `app/src/main/java/com/voxa/sip/MainActivity.kt`, `ui/SipViewModel.kt`, `ui/theme/{VoxaTheme,VoxaTokens,VoxaTypography}.kt`, `ui/components/{AppBars,FloatingPillNavBar,AppMenuBottomSheet,StatusIndicators}.kt`, `ui/screens/{DialpadScreen,AccountsScreen,SettingsScreen,CallScreen,IncomingCallScreen,CallIntegrationSettingsScreen,FeaturesScreen,ContactsScreen}.kt`, `ui/screens/{home,dialpad,call}/*`
+- **Tests:** `app/src/test/java/com/voxa/sip/{VoxaPhase2Test,RoutineAuditTest,service/*Test,ui/screens/UtilsAndDialUriTest}.kt`

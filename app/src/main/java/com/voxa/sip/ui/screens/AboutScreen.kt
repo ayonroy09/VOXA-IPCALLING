@@ -95,7 +95,7 @@ fun AboutScreen(
                     AboutFeatureRow(Icons.Default.PhoneInTalk, "Built-in Phone App Integration (Experimental)", "Optionally place and answer Voxa calls inside Google Phone. Off by default; emergency numbers always use your SIM.")
                     AboutFeatureRow(Icons.Default.Security, "All-Day Battery & Safe Vault", "Zero idle wake locks, hardware-encrypted account storage, and password-locked backups.")
                     AboutFeatureRow(Icons.Default.AccountBalance, "Live Balance & Push Wake", "Fetch your prepaid balance from your provider on demand, and wake instantly for incoming calls.")
-                    AboutFeatureRow(Icons.Default.Palette, "The Signal Design System", "One jade accent on warm neutral surfaces, a labelled navigation dock, wide dialpad tiles, and light, dark and glass themes.")
+                    AboutFeatureRow(Icons.Default.Palette, "Soft Dial Design System", "One forest accent on warm paper and night neutrals, a labelled navigation dock, wide soft-key tiles, and light, dark, dynamic and glass themes.")
                 }
             }
 

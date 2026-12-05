@@ -65,13 +65,17 @@ fun PrivacyPolicyScreen(
                 content = "Voxa supports TLS 1.2 signaling encryption and SDES-SRTP media encryption with optional mandatory fail-closed enforcement. Emergency numbers always bypass SIP call redirection to route directly over your cellular network."
             )
             PrivacySection(
+                title = "Call Recordings",
+                content = "Any call recording you start stays saved locally on your device inside your private Recordings folder and is only shared if you explicitly choose to share it."
+            )
+            PrivacySection(
                 title = "Permissions",
                 content = "Microphone enables voice calls, Contacts displays caller names/photos, Phone/Telecom enables Google Phone integration, Bluetooth routes headset audio, and Notifications deliver call alerts. Revoke any of them in Android settings; only the related feature stops."
             )
 
             Spacer(Modifier.height(24.dp))
             Text(
-                text = "Voxa ${com.voxa.sip.BuildConfig.VERSION_NAME} • Local Privacy Standard • Updated 2026",
+                text = "Voxa ${com.voxa.sip.BuildConfig.VERSION_NAME} • Local Privacy Standard • Updated December 2026",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.outline
             )

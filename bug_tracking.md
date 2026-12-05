@@ -1,9 +1,22 @@
-# Voxa Bug Tracker (v4.0.0)
+# Voxa Bug Tracker (v4.7.0)
 
-## Resolved
-- [x] Push setup required manual pn-provider/pn-param/pn-prid entry → UnifiedPush now auto-binds at service start; raw fields tucked behind Settings "Advanced" expander
+## Resolved (v4.7.0 Routine Audit)
+- [x] `SipEngine` account re-add / remove race (`h.post` self-deleting newly added account) → serialized unified `removeAccountOnPjsipThread()` under `pjsipLock`, plus `engineGeneration` `init()`/`destroy()` guard
+- [x] Global echo-cancellation & noise-suppression toggles ignored when account flags defaulted `false` → resolved via `EchoControl.resolveAudioProcessing()`, uint8 codec priority bounds in `EchoControl.resolveCodecPriority()`
+- [x] Call recording creating premature empty WAV files before `CONFIRMED` & missing live capture-port recording → deferred until `CONFIRMED` and tapped `liveCapturePort` when active; added `internal_recordings` `FileProvider` path in `file_paths.xml`
+- [x] `DeviceUtil` `"nox"` substring falsely matching Samsung `"knox"` → token-safe `matchesEmulatorMarkers()`
+- [x] Bluetooth LE headset detection missing in audio routing (`AudioDeviceInfo.TYPE_BLE_HEADSET`) → supported on API 31+ in `SipAudioRouter` and `SipViewModel`
+- [x] UnifiedPush distributor discovery blocked on Android 11+ (`<queries>` missing) & broadcast missing target package/token validation → `<queries>` added in manifest, `SipPushManager`/`VoxaPushReceiver` hardened
+- [x] Telecom edge races: `VoxaCallRedirectionService` targeting `SELF_MANAGED` handle, `SipConnectionService` hold before confirmed & cold-start account readiness, `CallChooserActivity` config rotation state loss → fixed
+- [x] `SipServiceNotification` hiding confirmed calls during DND & reusing PendingIntent `requestCode` → fixed; suppressed duplicate Voxa missed-call notification when Google Phone logs call
+- [x] Non-atomic DataStore edits, `ContactsRepository` `init` `runBlocking` + 6-digit suffix shadowing exact match, `CryptoHelper` KeyStore race, `SipLogger` unsynchronized date format → fixed
+- [x] `CallScreen` missing Hold button & timer resetting on rotation → added Hold/Resume control and `startedAtMs` timer derivation; fixed `ObsidianColors.onPrimary`, `VoxaTheme` state reset on theme change, and Soft Dial token alignment across screens
+- [x] Update `UpdateChecker.kt` GitHub repository URL before public release → verified pointing to `ayonroy09/VOXA-IPCALLING`
+
+## Previously Resolved (v4.0.0–v4.6.1)
+- [x] Push setup required manual pn-provider/pn-param/pn-prid entry → UnifiedPush auto-binds at service start; raw fields tucked behind Settings "Advanced" expander
 - [x] Features screen lacked live status indicators → Google Phone + encryption cards show real state from VM flows
-- [x] Last redundant `.toInt()` compiler warning (SipCallDelegate.kt) → fixed
+- [x] Last redundant `.toInt()` compiler warning (`SipCallDelegate.kt`) → fixed
 - [x] Volume slider level consistency (track default phone call volume)
 - [x] Peer-to-peer hangup propagation (immediate `callMap` cleanup + 3s teardown watchdog)
 - [x] Contact avatar not showing on call screen & full-screen photo support
@@ -14,15 +27,10 @@
 - [x] Old handset icon in status bar notification (replaced `ic_notif_call.xml` with Voxa 3.0 monochrome silhouette)
 - [x] Severe idle battery drain (`sndAutoCloseTime = 1`, zero idle wake locks, STUN off when ICE disabled, exponential retry backoff, deduplicated DataStore collectors)
 - [x] Portrait dialpad / floating navigation pill overlap
-- [x] P0 one-way audio on Google Phone calls (other side cannot hear you): FGS ran with `phoneCall` only — on Android 14+ that does not grant background mic capture, so Android silenced TX the moment the user answered from Google Phone. All promotions now use `ForegroundServiceTypes.activeCallType()` = `phoneCall | microphone` (API 30+), demote to `specialUse` (API 34+) / `dataSync` when idle; new `TX-PROBE` log at CONFIRMED catches a silent capture bridge within 2.5s. Covered by `ForegroundServiceTypesTest`.
+- [x] P0 one-way audio on Google Phone calls (`ForegroundServiceTypes.activeCallType()` = `phoneCall | microphone`, demote to `specialUse` / `dataSync` when idle)
+- [x] Incoming-call fail-safe (`IncomingCallFallbackPolicy` + `TelecomHelper.reportIncomingCall` boolean result)
+- [x] Duplicate Voxa UI during system-dialer calls (`ActiveInPhoneAppPill`)
 
-## Resolved (this session)
-- [x] Incoming-call fail-safe: `TelecomHelper.reportIncomingCall` now returns success and pre-checks the Calling Account via `IncomingCallFallbackPolicy`; `SipIncomingCallHandler` posts Voxa's own full-screen incoming notification when Telecom can't take the call; `SipConnectionService.onCreateIncomingConnectionFailed` falls back in-app instead of dropping the call (hangup only when no UI can render it). Covered by `IncomingCallFallbackPolicyTest`.
-- [x] Duplicate Voxa UI during system-dialer calls: `CallOverlay` short-circuits to an "Active call in your Phone app" pill (`ActiveInPhoneAppPill`) when `isSystemDialerManaged`, so Google Phone owns ringing/answering/in-call UI exclusively.
-- [x] `CallIntegrationSettingsScreen` gained a plain-English "How this works" explainer and a live Ready / Action-needed status badge.
-
-## Open / Backlog
-- [ ] Verify live idle battery stats (`dumpsys batterystats com.voxa.sip`) and Google Phone header on physical device
-- [x] Clean up minor Kotlin compiler warnings in `AccountRepository.kt` and `SipEngine.kt`
-- [ ] Update `UpdateChecker.kt` GitHub repository URL before public release
-- [x] Run `:app:assembleRelease` with release keystore to verify R8/ProGuard shrinking (verified with a local debug keystore via STORE_FILE env; R8 shrank the APK from 25.9 MB debug to 6.7 MB release)
+## Open / Hardware Verification Needed
+- [ ] Verify live idle battery stats (`dumpsys batterystats com.voxa.sip`), Bluetooth LE routing, Hold/Resume signaling, and Google Phone caller label on a physical Android device
+- [ ] Trigger `.github/workflows/release.yml` (`workflow_dispatch`) to sign and publish `Voxa-v4.7.0.apk` with repository release signing secrets
