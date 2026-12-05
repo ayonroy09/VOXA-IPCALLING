@@ -33,6 +33,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.voxa.sip.ui.theme.VoxaAmber
+import com.voxa.sip.ui.theme.VoxaCoral
+import com.voxa.sip.ui.theme.VoxaEmerald
+import com.voxa.sip.ui.theme.VoxaSignal
 import com.voxa.sip.data.model.*
 import com.voxa.sip.ui.SipViewModel
 import com.voxa.sip.ui.theme.GlassMode
@@ -342,9 +346,9 @@ private fun InspectionCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val statusColor = when (status) {
-        InspectStatus.PASS -> Color(0xFF4CAF50)
-        InspectStatus.WARN -> Color(0xFFFF9800)
-        InspectStatus.FAIL -> Color(0xFFF44336)
+        InspectStatus.PASS -> VoxaEmerald
+        InspectStatus.WARN -> VoxaAmber
+        InspectStatus.FAIL -> VoxaCoral
         InspectStatus.RUNNING -> MaterialTheme.colorScheme.primary
         InspectStatus.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
     }
@@ -384,9 +388,9 @@ private fun InspectionCard(
 @Composable
 private fun StatusBadge(status: InspectStatus) {
     val (text, bgColor, textColor) = when (status) {
-        InspectStatus.PASS -> Triple("PASS", Color(0xFF4CAF50), Color.White)
-        InspectStatus.WARN -> Triple("WARN", Color(0xFFFF9800), Color.White)
-        InspectStatus.FAIL -> Triple("FAIL", Color(0xFFF44336), Color.White)
+        InspectStatus.PASS -> Triple("PASS", VoxaSignal.emerald, Color.White)
+        InspectStatus.WARN -> Triple("WARN", VoxaSignal.amber, Color.White)
+        InspectStatus.FAIL -> Triple("FAIL", VoxaSignal.coral, Color.White)
         InspectStatus.RUNNING -> Triple("…", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary)
         InspectStatus.IDLE -> Triple("—", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -429,8 +433,8 @@ private fun ResultRow(
             fontFamily = if (!isError && !isWarn) FontFamily.Monospace else FontFamily.Default,
             fontWeight = if (isError || isWarn) FontWeight.Medium else FontWeight.Normal,
             color = when {
-                isError -> Color(0xFFF44336)
-                isWarn -> Color(0xFFFF9800)
+                isError -> VoxaCoral
+                isWarn -> VoxaAmber
                 else -> MaterialTheme.colorScheme.onSurface
             },
             modifier = Modifier.weight(0.65f),

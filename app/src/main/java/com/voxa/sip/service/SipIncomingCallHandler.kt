@@ -85,12 +85,15 @@ class SipIncomingCallHandler(
                     }
                     Log.d(TAG, "Reporting incoming call to Telecom")
                     val reported = TelecomHelper.reportIncomingCall(context, session.remoteUri, finalDisplayName, session.callId)
-                    if (!reported && !isDnd) {
+                    if (!reported) {
                         // Fail-safe: Telecom could not take this call (Calling Account disabled,
-                        // mode off, or addNewIncomingCall threw). Never miss the call — fall back
-                        // to Voxa's own full-screen incoming-call notification.
-                        Log.w(TAG, "Telecom rejected incoming call; falling back to Voxa UI for callId=${session.callId}")
-                        showIncomingCallNotificationStatic(context, finalDisplayName, session.callId)
+                        // mode off, or addNewIncomingCall threw). Clear system-dialer flag so
+                        // Voxa's in-app UI, ringtone, and fallback notification work cleanly.
+                        SipEngine.markSystemDialerManaged(session.callId, false)
+                        if (!isDnd) {
+                            Log.w(TAG, "Telecom rejected incoming call; falling back to Voxa UI for callId=${session.callId}")
+                            showIncomingCallNotificationStatic(context, finalDisplayName, session.callId)
+                        }
                     }
                 }
             }

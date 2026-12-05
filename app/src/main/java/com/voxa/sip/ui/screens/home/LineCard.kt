@@ -31,9 +31,10 @@ import androidx.compose.ui.unit.dp
 import com.voxa.sip.data.model.RegStatus
 import com.voxa.sip.data.model.SipAccount
 import com.voxa.sip.data.model.SrtpMode
+import com.voxa.sip.ui.theme.VoxaAmber
+import com.voxa.sip.ui.theme.VoxaCoral
 import com.voxa.sip.ui.theme.VoxaEmerald
 import com.voxa.sip.ui.theme.VoxaRadius
-import com.voxa.sip.ui.theme.VoxaSignal
 import com.voxa.sip.ui.theme.VoxaSpace
 
 private fun lineSummary(account: SipAccount): String = when {
@@ -58,8 +59,25 @@ fun LineCard(
     onMakeCall: () -> Unit,
     onFixAccount: () -> Unit
 ) {
-    val account = accounts.firstOrNull { it.isDefault } ?: accounts.firstOrNull()
+    val account = accounts.firstOrNull { it.isEnabled && it.isDefault }
+        ?: accounts.firstOrNull { it.isEnabled }
+        ?: accounts.firstOrNull { it.isDefault }
+        ?: accounts.firstOrNull()
     val registered = account?.regStatus == RegStatus.REGISTERED
+    val statusColor = when (account?.regStatus) {
+        RegStatus.REGISTERED -> VoxaEmerald
+        RegStatus.REGISTERING -> VoxaAmber
+        RegStatus.ERROR -> VoxaCoral
+        else -> VoxaAmber
+    }
+    val statusBadge = when (account?.regStatus) {
+        RegStatus.REGISTERED -> "Ready"
+        RegStatus.REGISTERING -> "Connecting"
+        RegStatus.ERROR -> "Attention"
+        else -> if (account == null) "Setup" else "Offline"
+    }
+    val ctaContainer = if (registered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer
+    val ctaContent = if (registered) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -75,33 +93,61 @@ fun LineCard(
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(VoxaSpace.sm)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .background(
-                            color = if (registered) VoxaEmerald else VoxaSignal.amber,
-                            shape = CircleShape
-                        )
-                )
-                Text(
-                    text = if (account == null) "No line yet" else "Your line",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(VoxaSpace.sm)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .background(
+                                color = statusColor,
+                                shape = CircleShape
+                            )
+                    )
+                    Text(
+                        text = if (account == null) "No line yet" else "Your line",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Surface(
+                    color = statusColor.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(VoxaRadius.pill)
+                ) {
+                    Text(
+                        text = statusBadge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = statusColor,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
             }
 
             Spacer(Modifier.height(VoxaSpace.sm))
 
             Text(
-                text = account?.displayName ?: "Set up a SIP account",
+                text = account?.displayName?.ifBlank { "${account.username}@${account.domain}" } ?: "Set up a SIP account",
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+
+            if (account != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "${account.username}@${account.domain} · ${account.transport.name}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
 
             Spacer(Modifier.height(VoxaSpace.xs))
 
@@ -117,7 +163,7 @@ fun LineCard(
             Surface(
                 onClick = if (registered) onMakeCall else onFixAccount,
                 shape = RoundedCornerShape(VoxaRadius.key),
-                color = MaterialTheme.colorScheme.primary,
+                color = ctaContainer,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp)
@@ -134,7 +180,7 @@ fun LineCard(
                             else -> Icons.Default.Refresh
                         },
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
+                        tint = ctaContent,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(Modifier.width(VoxaSpace.sm))
@@ -145,7 +191,7 @@ fun LineCard(
                             else -> "Fix the connection"
                         },
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onPrimary
+                        color = ctaContent
                     )
                 }
             }

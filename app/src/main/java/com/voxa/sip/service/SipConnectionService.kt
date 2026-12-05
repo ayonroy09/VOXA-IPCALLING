@@ -130,8 +130,7 @@ class SipConnectionService : ConnectionService() {
         val address = request?.address
         address?.let { connection.setAddress(it, TelecomManager.PRESENTATION_ALLOWED) }
         connection.setInitializing()
-        connection.connectionCapabilities =
-            Connection.CAPABILITY_MUTE or Connection.CAPABILITY_HOLD or Connection.CAPABILITY_SUPPORT_HOLD
+        connection.connectionCapabilities = Connection.CAPABILITY_MUTE
 
         connection.audioModeIsVoip = true
         if (!isSystemManaged) {
@@ -145,15 +144,22 @@ class SipConnectionService : ConnectionService() {
             ?: subExtras?.getString("com.voxa.sip.EXTRA_RAW_NUMBER")
             ?: address?.schemeSpecificPart
 
-        // Guard against duplicate INVITE if direct call path won the race
+        // Guard against duplicate INVITE if direct call path won the race for the same destination
         val existingSession = SipEngine.callSession.value
-        if (existingSession != null && existingSession.state != CallState.DISCONNECTED) {
+        val existingClean = existingSession?.remoteUri?.let { com.voxa.sip.ui.screens.cleanUri(it) }
+        val requestClean = rawNumber?.let { com.voxa.sip.ui.screens.cleanUri(it).ifBlank { it.trim() } }
+        if (existingSession != null &&
+            existingSession.state != CallState.DISCONNECTED &&
+            existingSession.direction == CallDirection.OUTGOING &&
+            !requestClean.isNullOrBlank() &&
+            existingClean == requestClean
+        ) {
             if (existingSession.callId >= 0) {
                 connection.callId = existingSession.callId
                 registerConnection(existingSession.callId, connection)
                 SipEngine.markSystemDialerManaged(existingSession.callId, isSystemManaged)
                 when (existingSession.state) {
-                    CallState.CONFIRMED -> connection.setActive()
+                    CallState.CONFIRMED -> connection.markConfirmedWithHold()
                     else -> connection.setDialing()
                 }
             } else {
@@ -200,13 +206,20 @@ class SipConnectionService : ConnectionService() {
                     }
                 }
 
-                if (SipEngine.endpoint == null) {
+                if (SipEngine.endpoint == null || !SipEngine.accountMap.containsKey(chosenAccount.id)) {
                     SipService.start(applicationContext)
                     var waited = 0
-                    while (SipEngine.endpoint == null && waited < 2000) {
+                    while ((SipEngine.endpoint == null || !SipEngine.accountMap.containsKey(chosenAccount.id)) && waited < 3000) {
+                        if (SipEngine.endpoint != null && waited == 500 && !SipEngine.accountMap.containsKey(chosenAccount.id)) {
+                            SipEngine.addAccount(chosenAccount)
+                        }
                         delay(100)
                         waited += 100
                     }
+                }
+
+                if (connection.isDestroyed) {
+                    return@launch
                 }
 
                 val dialUri = SipEngine.formatDialUri(rawNumber, chosenAccount)
@@ -217,14 +230,26 @@ class SipConnectionService : ConnectionService() {
                     isSystemDialerManaged = isSystemManaged
                 )
 
+                val postSession = SipEngine.callSession.value
+                if (connection.isDestroyed) {
+                    // User hung up in Google Phone while SIP/engine was still warming up.
+                    if (success && postSession != null && postSession.callId >= 0) {
+                        SipEngine.hangupCall(postSession.callId)
+                    } else if (success) {
+                        SipEngine.hangupCall(-1)
+                    }
+                    return@launch
+                }
+
                 withContext(Dispatchers.Main) {
+                    if (connection.isDestroyed) return@withContext
                     if (success) {
                         val session = SipEngine.callSession.value
                         if (session != null && session.state != CallState.DISCONNECTED) {
                             connection.callId = session.callId
                             registerConnection(session.callId, connection)
                             when (session.state) {
-                                CallState.CONFIRMED -> connection.setActive()
+                                CallState.CONFIRMED -> connection.markConfirmedWithHold()
                                 else -> connection.setDialing()
                             }
                         } else {
@@ -233,11 +258,16 @@ class SipConnectionService : ConnectionService() {
                         }
                     } else {
                         val sessionNow = SipEngine.callSession.value
-                        if (sessionNow != null && sessionNow.state != CallState.DISCONNECTED && sessionNow.callId >= 0) {
+                        if (sessionNow != null &&
+                            sessionNow.state != CallState.DISCONNECTED &&
+                            sessionNow.callId >= 0 &&
+                            sessionNow.direction == CallDirection.OUTGOING &&
+                            com.voxa.sip.ui.screens.cleanUri(sessionNow.remoteUri) == cleanNum
+                        ) {
                             connection.callId = sessionNow.callId
                             registerConnection(sessionNow.callId, connection)
                             when (sessionNow.state) {
-                                CallState.CONFIRMED -> connection.setActive()
+                                CallState.CONFIRMED -> connection.markConfirmedWithHold()
                                 else -> connection.setDialing()
                             }
                         } else {
@@ -255,10 +285,24 @@ class SipConnectionService : ConnectionService() {
         return connection
     }
 
+    override fun onCreateOutgoingConnectionFailed(
+        connectionManagerPhoneAccount: PhoneAccountHandle?,
+        request: ConnectionRequest?
+    ) {
+        Log.e(TAG, "onCreateOutgoingConnectionFailed: address=${request?.address}")
+    }
+
     override fun onCreateIncomingConnection(
         connectionManagerPhoneAccount: PhoneAccountHandle?,
         request: ConnectionRequest?
     ): Connection {
+        val incomingExtras = request?.extras?.getBundle(TelecomManager.EXTRA_INCOMING_CALL_EXTRAS)
+        val callId = incomingExtras?.getInt("com.voxa.sip.EXTRA_CALL_ID", -1) ?: -1
+        if (callId != -1 && !SipEngine.hasActiveCall(callId)) {
+            Log.w(TAG, "onCreateIncomingConnection: callId=$callId already disconnected")
+            return Connection.createCanceledConnection()
+        }
+
         SipService.prepareForCallAudio(applicationContext)
         val isSystemManaged = isSystemManagedRequest(connectionManagerPhoneAccount, request)
         Log.d(TAG, "onCreateIncomingConnection (systemManaged=$isSystemManaged)")
@@ -267,7 +311,6 @@ class SipConnectionService : ConnectionService() {
         applyVoxaStatusHint(connection, activeAccName)
         request?.address?.let { connection.setAddress(it, TelecomManager.PRESENTATION_ALLOWED) }
 
-        val incomingExtras = request?.extras?.getBundle(TelecomManager.EXTRA_INCOMING_CALL_EXTRAS)
         val name = incomingExtras?.getString("com.voxa.sip.EXTRA_CALLER_NAME")
         if (!name.isNullOrBlank()) {
             connection.setCallerDisplayName(name, TelecomManager.PRESENTATION_ALLOWED)
@@ -275,20 +318,13 @@ class SipConnectionService : ConnectionService() {
 
         connection.setInitializing()
         connection.setRinging()
-        connection.connectionCapabilities =
-            Connection.CAPABILITY_MUTE or Connection.CAPABILITY_HOLD or Connection.CAPABILITY_SUPPORT_HOLD
+        connection.connectionCapabilities = Connection.CAPABILITY_MUTE
         connection.audioModeIsVoip = true
         if (!isSystemManaged) {
             connection.connectionProperties = Connection.PROPERTY_SELF_MANAGED
         }
 
-        val callId = incomingExtras?.getInt("com.voxa.sip.EXTRA_CALL_ID", -1) ?: -1
         if (callId != -1) {
-            if (!SipEngine.hasActiveCall(callId)) {
-                connection.setDisconnected(DisconnectCause(DisconnectCause.CANCELED))
-                connection.destroy()
-                return connection
-            }
             val existing = activeConnections[callId]
             if (existing != null) return existing
             connection.callId = callId
@@ -307,8 +343,8 @@ class SipConnectionService : ConnectionService() {
 
     /**
      * Telecom failed to create the incoming connection (e.g. the Calling Account was disabled
-     * between report and create, or Telecom is in a bad state). Hang the SIP leg up only when
-     * no Voxa-side session is rendering it — otherwise leave the call for the fallback UI.
+     * between report and create, or Telecom is in a bad state). Clear system-dialer management
+     * and hand back to Voxa's UI/notification when the call is still alive.
      */
     override fun onCreateIncomingConnectionFailed(
         connectionManagerPhoneAccount: PhoneAccountHandle?,
@@ -319,15 +355,20 @@ class SipConnectionService : ConnectionService() {
         Log.e(TAG, "onCreateIncomingConnectionFailed callId=$callId")
         if (callId != -1 && SipEngine.hasActiveCall(callId)) {
             val session = SipEngine.callSession.value
-            val stillRinging = session?.callId == callId && session.state == CallState.EARLY &&
-                session.direction == CallDirection.INCOMING
-            if (stillRinging && !com.voxa.sip.AppState.isForeground) {
-                // Fall back to Voxa's own incoming UI so the user can still answer.
-                val name = incomingExtras?.getString("com.voxa.sip.EXTRA_CALLER_NAME") ?: session.remoteDisplayName
-                showIncomingCallNotificationStatic(applicationContext, name, callId)
+            SipEngine.markSystemDialerManaged(callId, false)
+            val isLiveIncoming = session?.callId == callId &&
+                session.direction == CallDirection.INCOMING &&
+                (session.state == CallState.INCOMING || session.state == CallState.EARLY)
+            if (isLiveIncoming) {
+                if (!com.voxa.sip.AppState.isForeground && !SipEngine.isDndActive()) {
+                    val name = incomingExtras?.getString("com.voxa.sip.EXTRA_CALLER_NAME") ?: session.remoteDisplayName
+                    showIncomingCallNotificationStatic(applicationContext, name, callId)
+                }
                 return
             }
-            // No UI can render this call — hang the SIP leg up on the engine's own scope.
+            if (session?.callId == callId && session.state == CallState.CONFIRMED) {
+                return
+            }
             SipEngine.runOnPjsipThread { SipEngine.hangupCall(callId) }
         }
     }
@@ -342,9 +383,17 @@ class SipConnection(private val isSystemManaged: Boolean = false) : Connection()
         setAudioModeIsVoip(true)
     }
 
-    override fun onAnswer() {
-        Log.d("SipConnection", "onAnswer(id=$callId, systemManaged=$isSystemManaged)")
+    fun markConfirmedWithHold() {
+        if (isDestroyed) return
+        connectionCapabilities =
+            Connection.CAPABILITY_MUTE or Connection.CAPABILITY_HOLD or Connection.CAPABILITY_SUPPORT_HOLD
         setActive()
+    }
+
+    override fun onAnswer() {
+        if (isDestroyed) return
+        Log.d("SipConnection", "onAnswer(id=$callId, systemManaged=$isSystemManaged)")
+        markConfirmedWithHold()
         connectionScope.launch {
             SipEngine.answerCall(callId)
         }
@@ -383,6 +432,7 @@ class SipConnection(private val isSystemManaged: Boolean = false) : Connection()
     }
 
     override fun onHold() {
+        if (isDestroyed) return
         Log.d("SipConnection", "onHold(id=$callId)")
         setOnHold()
         connectionScope.launch {
@@ -391,6 +441,7 @@ class SipConnection(private val isSystemManaged: Boolean = false) : Connection()
     }
 
     override fun onUnhold() {
+        if (isDestroyed) return
         Log.d("SipConnection", "onUnhold(id=$callId)")
         setActive()
         connectionScope.launch {
@@ -414,6 +465,7 @@ class SipConnection(private val isSystemManaged: Boolean = false) : Connection()
     }
 
     override fun onPlayDtmfTone(c: Char) {
+        if (isDestroyed) return
         Log.d("SipConnection", "onPlayDtmfTone($c)")
         SipAudioController.sendDtmf(c)
     }

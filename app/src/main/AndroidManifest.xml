@@ -38,6 +38,22 @@
     <uses-feature android:name="android.hardware.microphone" android:required="true" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
+    <queries>
+        <intent>
+            <action android:name="org.unifiedpush.android.distributor.BROADCAST" />
+        </intent>
+        <intent>
+            <action android:name="org.unifiedpush.android.connector.REGISTER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="smsto" />
+        </intent>
+    </queries>
+
     <application
         android:name=".VoxaApplication"
         android:allowBackup="true"

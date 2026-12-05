@@ -87,12 +87,12 @@ fun ActiveInPhoneAppPill(visible: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
-val DotGreen = Color(0xFF4CAF50)
-val DotRed = Color(0xFFF44336)
-val DotAmber = Color(0xFFFF9800)
-val DotGrey = Color(0xFF9E9E9E)
+val DotGreen = com.voxa.sip.ui.theme.VoxaSignal.emerald
+val DotRed = com.voxa.sip.ui.theme.VoxaSignal.coral
+val DotAmber = com.voxa.sip.ui.theme.VoxaSignal.amber
+val DotGrey = com.voxa.sip.ui.theme.VoxaSignal.inkMuted
 
-val ColorPro = Color(0xFFBC4749) // User requested deep red for Pro accent
+val ColorPro = com.voxa.sip.ui.theme.VoxaSignal.coral
 
 @Composable
 fun TopBarBalanceChip(

@@ -120,40 +120,69 @@ object SipPushManager {
         }
     }
 
-    /**
-     * True when at least one UnifiedPush distributor app (ntfy, NextPush, Sunup, ...)
-     * is installed, so instant incoming-call wakes work with zero polling.
-     */
-    fun hasUnifiedPushDistributor(context: Context): Boolean {
+    private const val UP_PREFS = "voxa_unifiedpush_prefs"
+    private const val KEY_UP_TOKEN = "up_connector_token"
+
+    /** Returns (creating once if absent) the connector registration token sent to distributors. */
+    fun getOrCreateUnifiedPushToken(context: Context): String {
+        val prefs = context.applicationContext.getSharedPreferences(UP_PREFS, Context.MODE_PRIVATE)
+        val existing = prefs.getString(KEY_UP_TOKEN, null)
+        if (!existing.isNullOrBlank()) return existing
+        val generated = java.util.UUID.randomUUID().toString()
+        prefs.edit().putString(KEY_UP_TOKEN, generated).apply()
+        return generated
+    }
+
+    /** True if [token] matches our persisted UnifiedPush connector instance token. */
+    fun isExpectedUnifiedPushToken(context: Context, token: String?): Boolean {
+        if (token.isNullOrBlank()) return false
+        val expected = context.applicationContext
+            .getSharedPreferences(UP_PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_UP_TOKEN, null)
+        return !expected.isNullOrBlank() && expected == token
+    }
+
+    private fun resolveDistributorPackages(context: Context): List<String> {
         return try {
             val pm = context.packageManager
-            val intent = Intent(ACTION_UP_DISTRIBUTOR_BROADCAST)
-            val receivers = pm.queryBroadcastReceivers(intent, 0).orEmpty()
-            if (receivers.isNotEmpty()) {
-                true
+            val fromBroadcast = pm.queryBroadcastReceivers(Intent(ACTION_UP_DISTRIBUTOR_BROADCAST), 0)
+                .orEmpty()
+            val list = if (fromBroadcast.isNotEmpty()) {
+                fromBroadcast
             } else {
-                // Some distributors only expose the REGISTER action.
-                pm.queryBroadcastReceivers(Intent(ACTION_UP_CONNECTOR_REGISTER), 0).orEmpty().isNotEmpty()
+                pm.queryBroadcastReceivers(Intent(ACTION_UP_CONNECTOR_REGISTER), 0).orEmpty()
             }
+            list.mapNotNull { it.activityInfo?.packageName?.takeIf { pkg -> pkg != context.packageName } }
+                .distinct()
         } catch (_: Throwable) {
-            false
+            emptyList()
         }
     }
 
     /**
+     * True when at least one UnifiedPush distributor app (ntfy, NextPush, Sunup, ...)
+     * is installed, so instant incoming-call wakes work with zero polling.
+     */
+    fun hasUnifiedPushDistributor(context: Context): Boolean = resolveDistributorPackages(context).isNotEmpty()
+
+    /**
      * Asks any installed UnifiedPush distributor for an endpoint. The distributor answers
-     * with a NEW_ENDPOINT broadcast picked up by [VoxaPushReceiver], which stores the token.
-     * Safe to call repeatedly: no-op when no distributor is installed.
+     * with a NEW_ENDPOINT broadcast picked up by [VoxaPushReceiver], which validates the token
+     * and stores the endpoint. Safe to call repeatedly: no-op when no distributor is installed.
      */
     fun registerUnifiedPush(context: Context) {
-        if (!hasUnifiedPushDistributor(context)) return
+        val distributors = resolveDistributorPackages(context)
+        if (distributors.isEmpty()) return
+        val instanceToken = getOrCreateUnifiedPushToken(context)
         try {
+            val targetPkg = distributors.first()
             val intent = Intent(ACTION_UP_CONNECTOR_REGISTER).apply {
-                setPackage(context.packageName)
-                putExtra("token", "")
+                setPackage(targetPkg)
+                putExtra("application", context.packageName)
+                putExtra("token", instanceToken)
             }
             context.sendBroadcast(intent)
-            Log.d(TAG, "UnifiedPush registration requested")
+            Log.d(TAG, "UnifiedPush registration requested from distributor=$targetPkg")
         } catch (e: Throwable) {
             Log.w(TAG, "UnifiedPush registration failed: ${e.message}")
         }

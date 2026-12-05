@@ -71,7 +71,7 @@ fun PrivacyPolicyScreen(
 
             Spacer(Modifier.height(24.dp))
             Text(
-                text = "Voxa 4.4 • Local Privacy Standard • Updated November 2026",
+                text = "Voxa ${com.voxa.sip.BuildConfig.VERSION_NAME} • Local Privacy Standard • Updated 2026",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.outline
             )

@@ -31,11 +31,10 @@ object SipEngine {
     // ------------------------------------------------------------------
     // PJSIP thread-safety serialization.
     //
-    // pjsua2 (PJSIP 2.5) is NOT thread-safe: native callbacks arrive on the
-    // internal SIP worker thread, and ANY concurrent call into a pjsua2 object
-    // from the main thread or a coroutine thread (call.info, audDevManager,
-    // startTransmit, delete, hangup, ...) can corrupt dialog mutex ownership and
-    // abort the process:
+    // pjsua2 (PJSIP 2.18) requires thread registration and strict locking:
+    // native callbacks arrive on the internal SIP worker thread, and ANY concurrent
+    // call into a pjsua2 object from another thread (call.info, audDevManager,
+    // startTransmit, delete, hangup, ...) can corrupt dialog mutex ownership.
     //
     //   os_core_unix.c:1309 pj_mutex_unlock(): assertion "mutex->owner ==
     //   pj_thread_this()" failed   (SIGABRT, seen repeatedly in logcat)
@@ -228,18 +227,25 @@ object SipEngine {
      * Global audio-processing preferences (Echo Cancellation, Noise Suppression,
      * Auto Gain Control) chosen in Settings.
      *
-     * The PJSIP wrapper does not expose its AudioRecord session for safely
-     * attaching native effects, so software EC/NS stay off and the platform's
-     * device processing (e.g. hardware AEC, Android NoiseSuppressor) is used.
-     * These preferences are cached and logged here so future engine hooks can
-     * honor them; they also feed the per-account cache below for continuity.
+     * Applied on the PJSIP sound device per active call via WebRTC EC/NS when opened
+     * (never calling `setEcOptions(0, 0)`, which disables platform hardware AEC).
      */
     fun applyGlobalAudioSettings(ec: Boolean, ns: Boolean, agc: Boolean) {
         globalEcEnabled = ec
         globalNsEnabled = ns
         globalAgcEnabled = agc
-        // Nothing is re-applied to PJSIP here by design — see class comment.
-        log("Global audio settings: EC=$ec, NS=$ns, AGC=$agc (device processing only)")
+        currentEcEnabled = ec
+        currentNsEnabled = ns
+        currentAgcEnabled = agc
+        log("Global audio settings: EC=$ec, NS=$ns, AGC=$agc")
+        if (endpoint != null && callMap.isNotEmpty() && ec) {
+            runOnPjsipThread {
+                registerCurrentThreadEx()
+                synchronized(pjsipLock) {
+                    endpoint?.audDevManager()?.let { applyEchoCancellationLocked(it) }
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------------
@@ -322,13 +328,10 @@ object SipEngine {
 
     private fun reAddAccountIfNeeded(account: SipAccount) {
         if (!account.isEnabled) return
-        val had = accountMap.containsKey(account.id)
-        if (had) {
-            try {
-                removeAccount(account.id)
-            } catch (_: Throwable) {}
+        if (accountMap.containsKey(account.id)) {
+            removeAccountOnPjsipThread(account.id)
         }
-        addAccount(account)
+        addAccountOnPjsipThread(account)
     }
 
     private fun resultOrNull(server: String?): String? = server?.trim()?.ifBlank { null }
@@ -406,7 +409,10 @@ object SipEngine {
 
     private fun registerCurrentThread() = registerCurrentThreadEx()
 
+    private val engineGeneration = java.util.concurrent.atomic.AtomicInteger(0)
+
     fun init(context: Context) {
+        engineGeneration.incrementAndGet()
         initCallCount++
         appContext = context.applicationContext
         loadMicBrokenFlag()
@@ -622,7 +628,9 @@ object SipEngine {
                     val existingPjAcc = accountMap[account.id]
                     if (existingPjAcc != null) {
                         try {
-                            existingPjAcc.setRegistration(true)
+                            synchronized(pjsipLock) {
+                                existingPjAcc.setRegistration(true)
+                            }
                         } catch (e: Throwable) {
                             // PJSIP_EBUSY (171001) means a REGISTER transaction is already
                             // in flight, so the account is registering on its own. Destroying
@@ -636,7 +644,9 @@ object SipEngine {
                             log("Re-registration failed for ${account.id}, force re-adding: ${e.message}", true)
                             // Account exists in our map but PJSIP internal state is lost
                             // Force remove and re-add
-                            try { deleteAccountNative(existingPjAcc) } catch (_: Throwable) {}
+                            synchronized(pjsipLock) {
+                                try { deleteAccountNative(existingPjAcc) } catch (_: Throwable) {}
+                            }
                             accountMap.remove(account.id)
                             // Fall through to full addAccount below
                         }
@@ -651,7 +661,9 @@ object SipEngine {
                 }
             }
 
-            accountMap[account.id]?.let { removeAccount(account.id) }
+            if (accountMap.containsKey(account.id)) {
+                removeAccountOnPjsipThread(account.id)
+            }
 
             val cleanUsername = account.username.trim()
             var cleanDomain = account.domain.trim().removePrefix("sip:").removePrefix("sips:")
@@ -782,21 +794,32 @@ object SipEngine {
                 log = ::log
             )
             try {
-                // HACK: Add config BEFORE create to ensure callbacks have access to it
+                // Add config BEFORE create to ensure callbacks have access to it
                 accountConfigs[account.id] = account
-                
-                configureCodecs(account)
 
-                pjAcc.create(acfg)
-                accountMap[account.id] = pjAcc
+                val (resolvedEc, resolvedNs) = EchoControl.resolveAudioProcessing(
+                    globalEcEnabled = globalEcEnabled,
+                    globalNsEnabled = globalNsEnabled,
+                    accountEcEnabled = account.ecEnabled,
+                    accountNsEnabled = account.nsEnabled
+                )
+                currentEcEnabled = resolvedEc
+                currentNsEnabled = resolvedNs
+                currentAgcEnabled = globalAgcEnabled || account.agcEnabled
+
+                synchronized(pjsipLock) {
+                    configureCodecs(account)
+                    pjAcc.create(acfg)
+                    accountMap[account.id] = pjAcc
+                }
                 log("Account added successfully: ${account.id} (${account.username})")
-
-                currentEcEnabled = account.ecEnabled
-                currentNsEnabled = account.nsEnabled
-                currentAgcEnabled = account.agcEnabled
                 log("Audio settings cached: EC=$currentEcEnabled, NS=$currentNsEnabled, AGC=$currentAgcEnabled")
             } catch (e: Throwable) {
-                deleteAccountNative(pjAcc)
+                synchronized(pjsipLock) {
+                    deleteAccountNative(pjAcc)
+                }
+                accountMap.remove(account.id)
+                accountConfigs.remove(account.id)
                 throw e
             }
         } catch (e: Throwable) {
@@ -809,17 +832,23 @@ object SipEngine {
         return true
     }
 
-    fun removeAccount(accountId: String) {
-        runOnPjsipThread {
-            registerCurrentThreadEx()
-            try {
+    private fun removeAccountOnPjsipThread(accountId: String) {
+        try {
+            synchronized(pjsipLock) {
                 deleteAccountNative(accountMap[accountId])
                 accountMap.remove(accountId)
                 accountConfigs.remove(accountId)
-                log("Account removed: $accountId")
-            } catch (e: Throwable) {
-                log("removeAccount failed: ${e.message}", true)
             }
+            log("Account removed: $accountId")
+        } catch (e: Throwable) {
+            log("removeAccount failed: ${e.message}", true)
+        }
+    }
+
+    fun removeAccount(accountId: String) {
+        runOnPjsipThread {
+            registerCurrentThreadEx()
+            removeAccountOnPjsipThread(accountId)
         }
     }
 
@@ -827,7 +856,9 @@ object SipEngine {
         runOnPjsipThread {
             registerCurrentThreadEx()
             try {
-                accountMap[accountId]?.setRegistration(true)
+                synchronized(pjsipLock) {
+                    accountMap[accountId]?.setRegistration(true)
+                }
             } catch (e: Throwable) {
                 log("reconnectAccount failed: ${e.message}", true)
             }
@@ -841,13 +872,7 @@ object SipEngine {
                 val configs = accountConfigs.values.toList()
                 configs.forEach { config ->
                     log("Force reconnecting account: ${config.id}")
-                    try {
-                        deleteAccountNative(accountMap[config.id])
-                    } catch (e: Throwable) {
-                        log("Error deleting account during force reconnect: ${e.message}", true)
-                    }
-                    accountMap.remove(config.id)
-                    accountConfigs.remove(config.id)
+                    removeAccountOnPjsipThread(config.id)
                 }
                 configs.forEach { config ->
                     addAccountOnPjsipThread(config)
@@ -922,12 +947,30 @@ object SipEngine {
             registerCurrentThreadEx()
             val ep = endpoint ?: return@runOnPjsipThread
             try {
-                log("handleIpChange: pjsip 2.5 has no IpChangeParam API; re-registering accounts")
-                accountMap.values.forEach { acc ->
-                    try {
-                        acc.setRegistration(true)
-                    } catch (e: Throwable) {
-                        log("handleIpChange: re-register failed: ${e.message}", true)
+                var handledNatively = false
+                val ipParam = IpChangeParam().apply {
+                    restartListener = true
+                    shutdownTransport = false
+                }
+                try {
+                    synchronized(pjsipLock) {
+                        ep.handleIpChange(ipParam)
+                    }
+                    handledNatively = true
+                    log("handleIpChange: dispatched PJSIP 2.18 ep.handleIpChange()")
+                } catch (e: Throwable) {
+                    log("handleIpChange native call failed, falling back to manual re-register: ${e.message}", true)
+                } finally {
+                    runCatching { ipParam.delete() }
+                }
+
+                if (!handledNatively) {
+                    accountMap.values.forEach { acc ->
+                        try {
+                            synchronized(pjsipLock) { acc.setRegistration(true) }
+                        } catch (e: Throwable) {
+                            log("handleIpChange: re-register failed: ${e.message}", true)
+                        }
                     }
                 }
 
@@ -952,6 +995,9 @@ object SipEngine {
         }
     }
 
+    @Volatile
+    private var pendingRecordingPath: String? = null
+
     fun startRecording(filePath: String) {
         runOnPjsipThread {
             registerCurrentThreadEx()
@@ -960,6 +1006,7 @@ object SipEngine {
                     log("startRecording: already recording, stopping first.")
                     stopRecordingLocked()
                 }
+                pendingRecordingPath = null
 
                 try {
                     val rec = AudioMediaRecorder()
@@ -970,6 +1017,7 @@ object SipEngine {
                     // If a call is already active and confirmed, connect its media now.
                     // (New calls will connect in onCallMediaState).
                     connectRecordingMedia()
+                    _callSession.value = _callSession.value?.copy(isRecording = true, isRecordingPending = false)
                 } catch (e: Throwable) {
                     log("startRecording failed: ${e.message}", true)
                     recorder = null
@@ -980,17 +1028,65 @@ object SipEngine {
     }
 
     /**
-     * Starts recording now so that as soon as the outgoing call is received
-     * and its media becomes active, onCallMediaState bridges it into the
-     * recorder without any UI involvement.
+     * Arms recording without creating an empty/ringback WAV file until the call
+     * actually reaches [CallState.CONFIRMED]. If already confirmed, starts immediately.
      */
-    fun startRecordingWhenActive(filePath: String) = startRecording(filePath)
+    fun startRecordingWhenActive(filePath: String) {
+        runOnPjsipThread {
+            registerCurrentThreadEx()
+            synchronized(pjsipLock) {
+                val cur = _callSession.value
+                if (cur?.state == CallState.CONFIRMED) {
+                    startRecording(filePath)
+                } else {
+                    pendingRecordingPath = filePath
+                    log("startRecordingWhenActive: armed for CONFIRMED ($filePath)")
+                }
+            }
+        }
+    }
+
+    /** Called under [pjsipLock] when a call reaches CONFIRMED to start any armed recording. */
+    internal fun startPendingRecordingIfNeededLocked(): Boolean {
+        val path = pendingRecordingPath ?: return recorder != null
+        pendingRecordingPath = null
+        if (recorder != null) return true
+        return try {
+            val rec = AudioMediaRecorder()
+            rec.createRecorder(path)
+            recorder = rec
+            connectRecordingMedia()
+            log("startPendingRecordingIfNeededLocked: started recording for $path")
+            true
+        } catch (e: Throwable) {
+            log("startPendingRecordingIfNeededLocked failed: ${e.message}", true)
+            recorder = null
+            false
+        }
+    }
+
+    /** Called under [pjsipLock] by [SipCallDelegate.onCallMediaStateLocked] to tap both call directions. */
+    internal fun connectRecorderToMediaLocked(callAudio: AudioMedia, captureMedia: AudioMedia?) {
+        val rec = recorder ?: return
+        try {
+            callAudio.startTransmit(rec)
+            val micTap: AudioMedia? = if (isInAppCaptureActive && liveCapturePort != null) {
+                liveCapturePort
+            } else {
+                captureMedia
+            }
+            micTap?.startTransmit(rec)
+        } catch (e: Throwable) {
+            log("connectRecorderToMediaLocked failed: ${e.message}", true)
+        }
+    }
 
     /**
      * Bridges the active call's media into the recorder. Must be called with
      * pjsipLock held. New calls connect here in onCallMediaState.
      */
     private fun connectRecordingMedia() {
+        val captureMedia = try { endpoint?.audDevManager()?.captureDevMedia } catch (_: Throwable) { null }
         callMap.values.forEach { call ->
             try {
                 val ci = call.info
@@ -999,9 +1095,8 @@ object SipEngine {
                     if (mi.type == pjmedia_type.PJMEDIA_TYPE_AUDIO &&
                         mi.status == pjsua_call_media_status.PJSUA_CALL_MEDIA_ACTIVE) {
                         val aud = AudioMedia.typecastFromMedia(call.getMedia(mi.index))
-                        aud.startTransmit(recorder)
-                        endpoint?.audDevManager()?.captureDevMedia?.startTransmit(recorder)
-                        log("startRecording: connected active call ${ci.id} media to recorder")
+                        connectRecorderToMediaLocked(aud, captureMedia)
+                        log("startRecording: connected active call ${ci.id} media to recorder (inAppCapture=$isInAppCaptureActive)")
                     }
                 }
             } catch (e: Throwable) {
@@ -1025,7 +1120,8 @@ object SipEngine {
      * recorder under pjsipLock on the PJSIP worker thread — serializing both
      * prevents a concurrent native double-delete / use-after-delete).
      */
-    private fun stopRecordingLocked() {
+    internal fun stopRecordingLocked() {
+        pendingRecordingPath = null
         recorder?.let {
             try {
                 it.delete()
@@ -1035,6 +1131,11 @@ object SipEngine {
             } finally {
                 recorder = null
             }
+        }
+        _callSession.value = _callSession.value?.let { s ->
+            if (s.isRecording || s.isRecordingPending) {
+                s.copy(isRecording = false, isRecordingPending = false)
+            } else s
         }
     }
 
@@ -1154,22 +1255,22 @@ object SipEngine {
             }
 
             pendingOutgoingCall = call
+            try {
+                call.makeCall(destUri, prm)
+                val realId: Int
                 try {
-                    call.makeCall(destUri, prm)
-                    val realId: Int
-                    try {
-                        realId = call.getId()
-                    } catch (e: Throwable) {
-                        log("makeCall: getId() failed after makeCall returned: ${e.message}", true)
-                        callMap.entries.removeAll { it.value === call }
-                        _callSession.value = null
-                        pendingOutgoingCall = null
-                        return false
-                    }
-
+                    realId = call.getId()
+                } catch (e: Throwable) {
+                    log("makeCall: getId() failed after makeCall returned: ${e.message}", true)
+                    callMap.entries.removeAll { it.value === call }
+                    _callSession.value = null
                     pendingOutgoingCall = null
-                    callMap[realId] = call
-                    log("call.makeCall returned successfully. assigned call ID = $realId")
+                    return false
+                }
+
+                pendingOutgoingCall = null
+                callMap[realId] = call
+                log("call.makeCall returned successfully. assigned call ID = $realId")
 
                 val currentSession = _callSession.value
                 if (currentSession == null || currentSession.state == CallState.DISCONNECTED) {
@@ -1183,11 +1284,14 @@ object SipEngine {
                 true
             } catch (e: Throwable) {
                 log("call.makeCall failed with exception: ${e.message}", true)
+                pendingOutgoingCall = null
 
                 val wasAlreadyCleanedUp = !callMap.entries.any { it.value === call }
                 if (!wasAlreadyCleanedUp) {
                     callMap.entries.removeAll { it.value === call }
-                    try { call.delete() } catch (_: Throwable) {}
+                    synchronized(pjsipLock) {
+                        try { call.delete() } catch (_: Throwable) {}
+                    }
                 } else {
                     log("makeCall: onCallState already handled cleanup for this call — skipping delete")
                 }
@@ -1287,17 +1391,25 @@ object SipEngine {
             }
 
             // 3-second local hangup fallback watchdog: if remote BYE/CANCEL never arrives
-            // (peer-to-peer NAT drop), ensure local map, Telecom, and session tear down cleanly.
+            // (peer-to-peer NAT drop), ensure local map, Telecom, recorder, and session tear down cleanly.
             val hangupTargetId = id
             Handler(Looper.getMainLooper()).postDelayed({
                 if (hangupTargetId >= 0 && callMap.containsKey(hangupTargetId)) {
-                    log("hangupCall watchdog (3s): forcing cleanup for callId=$hangupTargetId")
-                    callMap.remove(hangupTargetId)
-                    SipConnectionService.disconnectCall(hangupTargetId, telecomCause)
-                    if (_callSession.value?.callId == hangupTargetId) {
-                        _callSession.value = null
+                    runOnPjsipThread {
+                        registerCurrentThreadEx()
+                        val staleCall = synchronized(pjsipLock) {
+                            stopRecordingLocked()
+                            callMap.remove(hangupTargetId)?.also { it.safeDeleteLocked() }
+                        }
+                        if (staleCall != null) {
+                            log("hangupCall watchdog (3s): forcing cleanup for callId=$hangupTargetId")
+                            SipConnectionService.disconnectCall(hangupTargetId, telecomCause)
+                            if (_callSession.value?.callId == hangupTargetId) {
+                                _callSession.value = null
+                            }
+                            try { onCallDisconnected?.invoke(hangupTargetId) } catch (_: Throwable) {}
+                        }
                     }
-                    try { onCallDisconnected?.invoke(hangupTargetId) } catch (_: Throwable) {}
                 }
             }, 3000L)
         } catch (e: Throwable) {
@@ -1337,60 +1449,45 @@ object SipEngine {
 
         try {
             val codecs = ep.codecEnum2()
-            log("Configuring codecs. Preferred: $targetCodecId, enabled: ${enabled.joinToString { it.toCodecId() }}")
+            try {
+                log("Configuring codecs. Preferred: $targetCodecId, enabled: ${enabled.joinToString { it.toCodecId() }}")
 
-            // Linphone-style multi-codec offering: we ENABLE several codecs and order
-            // them by priority. pjsip lists codecs highest-first in the SDP offer and
-            // the remote picks the first one it also supports, so the best
-            // mutually-available codec wins automatically.
-            //
-            // Priority scheme (higher = preferred first in SDP):
-            //  Opus  -> 260 (best quality/adaptivity; Linphone & modern PBXs support it)
-            //  User's preferred codec -> 250 (explicit user choice wins local ordering)
-            //  G.722 -> 220 (wideband, good quality)
-            //  G.711A -> 180 (narrowband, universally supported)
-            //  G.711U -> 170 (narrowband, universally supported)
-            //  G.729 ->  160 (narrowband low-bitrate, software BCG729)
-            //  GSM  ->  140 (fallback)
-            //  telephone-event -> 100 (RFC 4733/2833 DTMF — MUST stay enabled)
-            //  everything else -> 0 (disabled — keeps the SIP INVITE compact)
-            for (i in 0 until codecs.size) {
-                val codec = codecs.get(i)
-                val codecId = codec.codecId
-                val nameLower = codecId.lowercase()
+                // Linphone-style multi-codec offering inside uint8 priority range (0..255):
+                //  User's preferred codec -> 250 (explicit user choice always wins)
+                //  Opus  -> 235 (wideband adaptive default when not overridden)
+                //  G.722 -> 220 (wideband, good quality)
+                //  G.711A -> 180 (narrowband, universally supported)
+                //  G.711U -> 170 (narrowband, universally supported)
+                //  G.729 ->  160 (narrowband low-bitrate, software BCG729)
+                //  GSM  ->  140 (fallback)
+                //  telephone-event -> 100 (RFC 4733/2833 DTMF — MUST stay enabled)
+                //  everything else -> 0 (disabled — keeps the SIP INVITE compact)
+                for (i in 0 until codecs.size) {
+                    val codec = codecs.get(i)
+                    val codecId = codec.codecId
+                    val nameLower = codecId.lowercase()
 
-                val base: Int = when {
-                    // RFC 4733/2833 telephone-event MUST stay enabled or DTMF
-                    // (call.dialDtmf) has no negotiated RTP channel and keypad
-                    // presses are silently dropped. Priority sits below every
-                    // audio codec, mirroring PJSIP's default ordering.
-                    nameLower.contains("telephone-event") || nameLower.contains("telephone_event") -> 100
-                    nameLower.startsWith("opus") -> 260
-                    nameLower.startsWith("g722") -> 220
-                    nameLower.startsWith("pcma") -> 180
-                    nameLower.startsWith("pcmu") -> 170
-                    nameLower.startsWith("g729") -> 160
-                    nameLower.startsWith("gsm") -> 140
-                    else -> 0
+                    val isControllable = controllableIds.any { nameLower.startsWith(it) }
+                    val userEnabled = enabled.any { nameLower.startsWith(it.toCodecId()) }
+                    val isTe = nameLower.contains("telephone-event") || nameLower.contains("telephone_event")
+                    val isEnabled = if (isControllable) userEnabled else (isTe || nameLower.startsWith("gsm"))
+
+                    val priority = EchoControl.resolveCodecPriority(
+                        codecIdLower = nameLower,
+                        targetCodecId = targetCodecId,
+                        isEnabled = isEnabled
+                    )
+                    ep.codecSetPriority(codecId, priority.toShort())
+                    if (priority > 0) log("Codec ENABLED: $codecId (priority $priority)")
+                    else log("Codec DISABLED: $codecId")
                 }
 
-                val isControllable = controllableIds.any { nameLower.startsWith(it) }
-                val userEnabled = enabled.any { nameLower.startsWith(it.toCodecId()) }
-                val isEnabled = if (isControllable) userEnabled else base > 0
-
-                var priority = if (isEnabled) base else 0
-                if (isEnabled && nameLower.contains(targetCodecId)) priority = maxOf(priority, 250)
-                ep.codecSetPriority(codecId, priority.toShort())
-                if (priority > 0) log("Codec ENABLED: $codecId (priority $priority)")
-                else log("Codec DISABLED: $codecId")
+                // Echo cancellation is left to the platform / per-call runtime EC.
+                // Never call setEcOptions(0, 0) here — it switches Android AEC off.
+                log("Codec & Audio configuration complete. Preferred=$targetCodecId (configured=${preferred.toCodecId()})")
+            } finally {
+                runCatching { codecs.delete() }
             }
-
-            // Echo cancellation is left to the platform. PJSIP's own EC is already off
-            // through medConfig.ecOptions/ecTailLen; calling setEcOptions(0, 0) here
-            // would hit pjmedia's device-EC branch (set_cap(EC, false)) and switch off
-            // Android's AcousticEchoCanceler, which makes the far end hear an echo.
-
-            log("Codec & Audio configuration complete. Preferred=$targetCodecId (configured=${preferred.toCodecId()})")
         } catch (e: Throwable) {
             log("Error configuring codecs: ${e.message}", true)
         }
@@ -1418,10 +1515,14 @@ object SipEngine {
                 try {
                     val adm = endpoint?.audDevManager() ?: return@runOnPjsipThread
                     val devs = adm.enumDev2()
-                    val names = (0 until devs.size).map { i ->
-                        val info = try { devs.get(i) } catch (_: Throwable) { null }
-                        "${i}:${info?.name}"
-                    }.joinToString(", ")
+                    val names = try {
+                        (0 until devs.size).map { i ->
+                            val info = try { devs.get(i) } catch (_: Throwable) { null }
+                            "${i}:${info?.name}"
+                        }.joinToString(", ")
+                    } finally {
+                        runCatching { devs.delete() }
+                    }
                     // Restart the sound device with auto-selection. Calling
                     // setCaptureDev/setPlaybackDev restarts the PJSIP sound device
                     // even when the same value (-1) is re-applied, which re-opens
@@ -1453,15 +1554,21 @@ object SipEngine {
      * cannot cancel echo keeps working exactly as it did.
      */
     private fun applyEchoCancellationLocked(adm: AudDevManager) {
-        if (!currentEcEnabled) {
-            log("Call audio: echo canceller disabled in the account's audio settings", false)
+        val (useEc, useNs) = EchoControl.resolveAudioProcessing(
+            globalEcEnabled = globalEcEnabled,
+            globalNsEnabled = globalNsEnabled,
+            accountEcEnabled = currentEcEnabled,
+            accountNsEnabled = currentNsEnabled
+        )
+        if (!useEc) {
+            log("Call audio: echo canceller disabled in audio settings", false)
             return
         }
-        val options = if (currentNsEnabled) EchoControl.OPTIONS
+        val options = if (useNs) EchoControl.OPTIONS
                       else EchoControl.OPTIONS and EchoControl.NOISE_SUPPRESSOR.inv()
         try {
             adm.setEcOptions(options, EchoControl.TAIL_MS)
-            log("Call audio: echo canceller on (tail ${EchoControl.TAIL_MS}ms, ns=$currentNsEnabled)", false)
+            log("Call audio: echo canceller on (tail ${EchoControl.TAIL_MS}ms, ns=$useNs)", false)
         } catch (e: Throwable) {
             log("Call audio: echo canceller unavailable (${e.message}) — call continues without it", true)
         }
@@ -1537,6 +1644,7 @@ object SipEngine {
             registerCurrentThreadEx()
             val outcome = synchronized(pjsipLock) {
                 try {
+                    if (!callMap.containsKey(callId)) return@synchronized "call already ended"
                     val adm = endpoint?.audDevManager() ?: return@synchronized "no audio device manager"
                     val current = adm.captureDev
                     var target = -1
@@ -1697,7 +1805,7 @@ object SipEngine {
         runOnPjsipThread {
             registerCurrentThreadEx()
             val liveCallId = synchronized(pjsipLock) {
-                try { (inAppPlaylistPlayer as? AudioMediaPlayer)?.delete() } catch (_: Throwable) {}
+                try { inAppPlaylistPlayer?.delete() } catch (_: Throwable) {}
                 inAppPlaylistPlayer = null
                 liveCapturePort?.let { port ->
                     try { port.stop() } catch (_: Throwable) {}
@@ -1768,9 +1876,12 @@ object SipEngine {
             )
             recorder?.let { rec ->
                 aud.startTransmit(rec)
-                // The local recording always taps the real microphone, even while the
-                // in-app playlist (and not the device capture) feeds the far end.
-                captureMedia.startTransmit(rec)
+                val micTap: AudioMedia = if (isInAppCaptureActive) {
+                    liveCapturePort ?: captureMedia
+                } else {
+                    captureMedia
+                }
+                micTap.startTransmit(rec)
             }
             log("audio bridge re-established for callId=$callId stream=$i", false)
         }
@@ -1829,40 +1940,57 @@ object SipEngine {
         return synchronized(pjsipLock) {
             try {
                 val codecs = ep.codecEnum2()
-                val result = mutableListOf<com.voxa.sip.data.model.CodecInfo>()
-                for (i in 0 until codecs.size) {
-                    val codec = codecs.get(i)
-                    val codecId = codec.codecId
-                    val nameLower = codecId.lowercase()
-                    val priority = codec.priority
-                    val isAvailable = priority > 0.toShort()
+                try {
+                    val result = mutableListOf<com.voxa.sip.data.model.CodecInfo>()
+                    for (i in 0 until codecs.size) {
+                        val codec = codecs.get(i)
+                        val codecId = codec.codecId
+                        val nameLower = codecId.lowercase()
+                        val priority = codec.priority
+                        val isAvailable = priority > 0.toShort()
 
-                    val quality = when {
-                        nameLower.contains("g722") -> com.voxa.sip.data.model.CodecQuality.Excellent
-                        nameLower.contains("pcma") || nameLower.contains("pcmu") -> com.voxa.sip.data.model.CodecQuality.Fair
-                        nameLower.contains("gsm") -> com.voxa.sip.data.model.CodecQuality.Low
-                        else -> com.voxa.sip.data.model.CodecQuality.Minimal
-                    }
+                        val quality = when {
+                            nameLower.contains("opus") || nameLower.contains("g722") ->
+                                com.voxa.sip.data.model.CodecQuality.Excellent
+                            nameLower.contains("pcma") || nameLower.contains("pcmu") || nameLower.contains("g729") ->
+                                com.voxa.sip.data.model.CodecQuality.Fair
+                            nameLower.contains("gsm") ->
+                                com.voxa.sip.data.model.CodecQuality.Low
+                            else ->
+                                com.voxa.sip.data.model.CodecQuality.Minimal
+                        }
 
-                    val (bandwidth, mos) = when {
-                        nameLower.contains("opus") -> 6 to 4.3f
-                        nameLower.contains("g722") -> 48 to 4.0f
-                        nameLower.contains("pcma") -> 64 to 4.1f
-                        nameLower.contains("pcmu") -> 64 to 4.1f
-                        nameLower.contains("gsm") -> 13 to 3.5f
-                        else -> 0 to 0f
-                    }
+                        val (bandwidth, mos) = when {
+                            nameLower.contains("opus") -> 24 to 4.3f
+                            nameLower.contains("g722") -> 64 to 4.1f
+                            nameLower.contains("pcma") -> 64 to 4.0f
+                            nameLower.contains("pcmu") -> 64 to 4.0f
+                            nameLower.contains("g729") -> 8 to 3.7f
+                            nameLower.contains("gsm") -> 13 to 3.5f
+                            else -> 0 to 0f
+                        }
 
-                    // pjsip 2.5.0 exposes no CodecParam via pjsua2; derive display metadata from id.
-                    var clockRate = 0L
-                    var channelCount = 1L
-                    var frameLength = 20L
-                    when {
-                        nameLower.contains("pcma") || nameLower.contains("pcmu") -> clockRate = 8000
-                        nameLower.contains("g722") -> clockRate = 16000
-                        nameLower.contains("g729") || nameLower.contains("gsm") -> clockRate = 8000
-                        nameLower.contains("opus") -> clockRate = 48000
-                    }
+                        var clockRate = 0L
+                        var channelCount = 1L
+                        val frameLength = 20L
+                        when {
+                            nameLower.contains("pcma") || nameLower.contains("pcmu") -> clockRate = 8000
+                            nameLower.contains("g722") -> clockRate = 16000
+                            nameLower.contains("g729") || nameLower.contains("gsm") -> clockRate = 8000
+                            nameLower.contains("opus") -> clockRate = 48000
+                        }
+                        if (clockRate == 0L) {
+                            val param = try { ep.codecGetParam(codecId) } catch (_: Throwable) { null }
+                            if (param != null) {
+                                try {
+                                    clockRate = param.info.clockRate
+                                    channelCount = param.info.channelCnt
+                                } catch (_: Throwable) {
+                                } finally {
+                                    runCatching { param.delete() }
+                                }
+                            }
+                        }
 
                     result.add(
                         com.voxa.sip.data.model.CodecInfo(
@@ -1880,6 +2008,9 @@ object SipEngine {
                     )
                 }
                 result
+                } finally {
+                    runCatching { codecs.delete() }
+                }
             } catch (e: Exception) {
                 log("Error enumerating codecs: ${e.message}", true)
                 emptyList()
@@ -1917,27 +2048,33 @@ object SipEngine {
     }
 
     fun destroy() {
-        val threadToStop = pjsipThread
+        val destroyGen = engineGeneration.get()
         runOnPjsipThread {
+            if (engineGeneration.get() != destroyGen) {
+                log("destroy skipped: newer init() already requested", false)
+                return@runOnPjsipThread
+            }
             registerCurrentThreadEx()
             try {
-            synchronized(pjsipLock) {
-                callMap.values.forEach { it.safeDeleteLocked() }
-                callMap.clear()
-                accountMap.values.forEach { deleteAccountNative(it) }
-                accountMap.clear()
+            synchronized(initLock) {
+                if (engineGeneration.get() != destroyGen) return@runOnPjsipThread
+                synchronized(pjsipLock) {
+                    callMap.values.forEach { it.safeDeleteLocked() }
+                    callMap.clear()
+                    accountMap.values.forEach { deleteAccountNative(it) }
+                    accountMap.clear()
 
-                recorder?.delete()
-                recorder = null
+                    stopRecordingLocked()
 
-                transportManager.udpTransportId = -1
-                transportManager.tcpTransportId = -1
-                transportManager.tlsTransportId = -1
-                transportManager.tlsVerifiedTransportId = -1
+                    transportManager.udpTransportId = -1
+                    transportManager.tcpTransportId = -1
+                    transportManager.tlsTransportId = -1
+                    transportManager.tlsVerifiedTransportId = -1
 
-                endpoint?.libDestroy()
-                endpoint?.delete()
-                endpoint = null
+                    endpoint?.libDestroy()
+                    endpoint?.delete()
+                    endpoint = null
+                }
             }
 
                 logWriter?.delete()
@@ -1954,8 +2091,10 @@ object SipEngine {
             } catch (e: Throwable) {
                 log("destroy failed: ${e.message}", true)
             } finally {
-                // Teardown complete; stop the worker thread so the process can exit.
-                stopPjsipThread()
+                if (engineGeneration.get() == destroyGen && endpoint == null) {
+                    // Teardown complete; stop the worker thread only when no newer init() raced us.
+                    stopPjsipThread()
+                }
             }
         }
     }
@@ -2069,40 +2208,42 @@ object SipEngine {
     fun probeDtmf(digit: Char): Pair<String, Boolean> {
         return runOnPjsipThreadAndWait {
             registerCurrentThreadEx()
-            val session = _callSession.value
-                ?: return@runOnPjsipThreadAndWait "NO_SESSION" to false
-            val call = callMap[session.callId]
-                ?: return@runOnPjsipThreadAndWait "NO_CALL" to false
+            synchronized(pjsipLock) {
+                val session = _callSession.value
+                    ?: return@synchronized "NO_SESSION" to false
+                val call = callMap[session.callId]
+                    ?: return@synchronized "NO_CALL" to false
 
-            // Check if media is active
-            val mediaActive = try {
-                val ci = call.info
-                (0 until ci.media.size).any { idx ->
-                    val mi = ci.media.get(idx)
-                    mi.type == pjmedia_type.PJMEDIA_TYPE_AUDIO &&
-                        mi.status == pjsua_call_media_status.PJSUA_CALL_MEDIA_ACTIVE
-                }
-            } catch (_: Throwable) { false }
-
-            if (!mediaActive) {
-                return@runOnPjsipThreadAndWait "BUFFERED" to false
-            }
-
-            // Try RFC 2833 first, fall back to SIP-INFO
-            try {
-                call.dialDtmf(digit.toString())
-                "RFC2833" to true
-            } catch (_: Throwable) {
-                try {
-                    val prm = CallSendRequestParam().apply { method = "INFO" }
-                    prm.txOption = SipTxOption().apply {
-                        contentType = "application/dtmf-relay"
-                        msgBody = "Signal=$digit\r\nDuration=160"
+                // Check if media is active
+                val mediaActive = try {
+                    val ci = call.info
+                    (0 until ci.media.size).any { idx ->
+                        val mi = ci.media.get(idx)
+                        mi.type == pjmedia_type.PJMEDIA_TYPE_AUDIO &&
+                            mi.status == pjsua_call_media_status.PJSUA_CALL_MEDIA_ACTIVE
                     }
-                    call.sendRequest(prm)
-                    "SIP-INFO" to true
-                } catch (e2: Throwable) {
-                    "FAILED" to false
+                } catch (_: Throwable) { false }
+
+                if (!mediaActive) {
+                    return@synchronized "BUFFERED" to false
+                }
+
+                // Try RFC 2833 first, fall back to SIP-INFO
+                try {
+                    call.dialDtmf(digit.toString())
+                    "RFC2833" to true
+                } catch (_: Throwable) {
+                    try {
+                        val prm = CallSendRequestParam().apply { method = "INFO" }
+                        prm.txOption = SipTxOption().apply {
+                            contentType = "application/dtmf-relay"
+                            msgBody = "Signal=$digit\r\nDuration=160"
+                        }
+                        call.sendRequest(prm)
+                        "SIP-INFO" to true
+                    } catch (_: Throwable) {
+                        "FAILED" to false
+                    }
                 }
             }
         } ?: ("NO_ENGINE" to false)

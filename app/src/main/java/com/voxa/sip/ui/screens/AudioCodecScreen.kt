@@ -23,12 +23,14 @@ import androidx.compose.ui.unit.sp
 import com.voxa.sip.data.model.*
 import com.voxa.sip.ui.components.VoxaTopBar
 import com.voxa.sip.ui.SipViewModel
+import com.voxa.sip.ui.theme.VoxaAmber
+import com.voxa.sip.ui.theme.VoxaEmerald
 
 private fun matchCodec(codec: PreferredCodec, engineName: String): Boolean {
     val name = engineName.lowercase()
     return when (codec) {
-        PreferredCodec.G711A -> name.contains("pcma") || name.contains("g711a")
-        PreferredCodec.G711U -> name.contains("pcmu") || name.contains("g711u") || name.contains("g.711u") || name.contains("pcm")
+        PreferredCodec.G711A -> name.contains("pcma") || name.contains("g711a") || name.contains("g.711a")
+        PreferredCodec.G711U -> name.contains("pcmu") || name.contains("g711u") || name.contains("g.711u") || name.contains("ulaw") || name.contains("mulaw")
         PreferredCodec.G722 -> name.contains("g722")
         PreferredCodec.G729 -> name.contains("g729")
         PreferredCodec.Opus -> name.contains("opus")
@@ -308,7 +310,7 @@ fun CodecInfoRow(info: CodecInfo) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(info.name, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 repeat(info.quality.level) {
-                    Icon(Icons.Default.Star, null, tint = Color(0xFFFFB300), modifier = Modifier.size(14.dp))
+                    Icon(Icons.Default.Star, null, tint = VoxaAmber, modifier = Modifier.size(14.dp))
                 }
             }
             Spacer(Modifier.height(4.dp))
@@ -328,7 +330,7 @@ fun CodecInfoRow(info: CodecInfo) {
                 Text(
                     text = if (info.isAvailable) "Ready" else "Disabled",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (info.isAvailable) Color(0xFF4CAF50) else MaterialTheme.colorScheme.error
+                    color = if (info.isAvailable) VoxaEmerald else MaterialTheme.colorScheme.error
                 )
             }
         }

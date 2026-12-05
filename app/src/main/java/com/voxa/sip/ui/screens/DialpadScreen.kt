@@ -2,6 +2,7 @@
 package com.voxa.sip.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -70,7 +71,6 @@ import com.voxa.sip.ui.components.AccountSelectionDialog
 import com.voxa.sip.ui.screens.dialpad.DialpadKeypad
 import com.voxa.sip.ui.screens.dialpad.SuggestedContactRow
 import com.voxa.sip.ui.screens.dialpad.T9_MAP
-import com.voxa.sip.ui.theme.ForestGreen
 import com.voxa.sip.ui.theme.VoxaElevation
 import com.voxa.sip.ui.theme.VoxaRadius
 import kotlinx.coroutines.awaitCancellation
@@ -165,7 +165,9 @@ fun DialpadScreen(
                                             onClick = {
                                                 showMenu = false
                                                 clipboardManager.getText()?.text?.let { text ->
-                                                    text.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }.forEach { vm.dialPad(it) }
+                                                    text.trim().removePrefix("sip:").removePrefix("sips:")
+                                                        .filter { it.isLetterOrDigit() || it in setOf('+', '*', '#', '@', '.', '-', '_') }
+                                                        .forEach { vm.dialPad(it) }
                                                 }
                                             }
                                         )
@@ -200,7 +202,8 @@ fun DialpadScreen(
                                         fontSize = 36.sp,
                                         fontWeight = FontWeight.Normal,
                                         color = MaterialTheme.colorScheme.onBackground,
-                                        textAlign = TextAlign.Center
+                                        textAlign = TextAlign.Center,
+                                        fontFeatureSettings = "tnum"
                                     ),
                                     modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                                     maxLines = 1,
@@ -236,7 +239,7 @@ fun DialpadScreen(
 
                         // Keypad grid
                         val keys = listOf(
-                            Triple("1", "⠀", null),
+                            Triple("1", "", null),
                             Triple("2", "ABC", null),
                             Triple("3", "DEF", null),
                             Triple("4", "GHI", null),
@@ -292,13 +295,13 @@ fun DialpadScreen(
                                     modifier = Modifier
                                         .size(60.dp)
                                         .clip(CircleShape)
-                                        .background(ForestGreen)
+                                        .background(MaterialTheme.colorScheme.primary)
                                         .clickableWithRipple(onClick = callAction)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Call,
                                         contentDescription = "Call",
-                                        tint = Color.White,
+                                        tint = MaterialTheme.colorScheme.onPrimary,
                                         modifier = Modifier.size(30.dp)
                                     )
                                 }
@@ -453,6 +456,7 @@ fun DialpadScreen(
                     topEnd = VoxaRadius.sheet
                 ),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
                 tonalElevation = 0.dp,
                 shadowElevation = VoxaElevation.high,
                 modifier = Modifier.fillMaxWidth()
@@ -460,6 +464,7 @@ fun DialpadScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .padding(top = 10.dp)
                         .navigationBarsPadding(),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -487,7 +492,9 @@ fun DialpadScreen(
                                         onClick = {
                                             showMenu = false
                                             clipboardManager.getText()?.text?.let { text ->
-                                                text.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }.forEach { vm.dialPad(it) }
+                                                text.trim().removePrefix("sip:").removePrefix("sips:")
+                                                    .filter { it.isLetterOrDigit() || it in setOf('+', '*', '#', '@', '.', '-', '_') }
+                                                    .forEach { vm.dialPad(it) }
                                             }
                                         }
                                     )
@@ -522,7 +529,8 @@ fun DialpadScreen(
                                     fontSize = if (isWide) 34.sp else 28.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    textAlign = TextAlign.Center
+                                    textAlign = TextAlign.Center,
+                                    fontFeatureSettings = "tnum"
                                 ),
                                 modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                                 maxLines = 1,
@@ -557,7 +565,7 @@ fun DialpadScreen(
                     Spacer(Modifier.height(6.dp))
 
                     val keys = listOf(
-                        Triple("1", "⠀", null),
+                        Triple("1", "", null),
                         Triple("2", "ABC", null),
                         Triple("3", "DEF", null),
                         Triple("4", "GHI", null),

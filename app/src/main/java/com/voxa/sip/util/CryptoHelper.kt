@@ -35,11 +35,12 @@ object CryptoHelper {
     private const val SALT_BYTES = 16
 
     private val secureRandom = SecureRandom()
+    private val keyLock = Any()
 
-    private fun getOrCreateKeyStoreKey(): SecretKey {
+    private fun getOrCreateKeyStoreKey(): SecretKey = synchronized(keyLock) {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
-        if (existing != null) return existing
+        if (existing != null) return@synchronized existing
 
         val spec = KeyGenParameterSpec.Builder(
             KEY_ALIAS,
@@ -52,7 +53,7 @@ object CryptoHelper {
 
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         generator.init(spec)
-        return generator.generateKey()
+        return@synchronized generator.generateKey()
     }
 
     /**
@@ -139,13 +140,18 @@ object CryptoHelper {
         val obj = JSONObject(envelopeJson)
         val format = obj.optString("format", "")
         require(format == BACKUP_FORMAT) { "Unsupported backup format: $format" }
+        val kdf = obj.optString("kdf", PBKDF2_ALGO)
+        require(kdf == PBKDF2_ALGO) { "Unsupported KDF algorithm: $kdf" }
         val iterations = obj.optInt("iterations", PBKDF2_ITERATIONS)
         require(iterations in 10_000..1_000_000) { "Invalid KDF iteration count" }
 
         val decoder = Base64.getDecoder()
         val salt = decoder.decode(obj.getString("salt"))
+        require(salt.size == SALT_BYTES) { "Invalid salt length" }
         val iv = decoder.decode(obj.getString("iv"))
+        require(iv.size == GCM_IV_LENGTH_BYTES) { "Invalid IV length" }
         val ciphertext = decoder.decode(obj.getString("ciphertext"))
+        require(ciphertext.size >= GCM_TAG_LENGTH_BITS / 8) { "Truncated ciphertext" }
 
         val key = derivePassphraseKey(passphrase, salt, iterations)
         val cipher = Cipher.getInstance(AES_GCM_TRANSFORM)
@@ -157,8 +163,11 @@ object CryptoHelper {
     private fun derivePassphraseKey(passphrase: String, salt: ByteArray, iterations: Int): SecretKey {
         val factory = SecretKeyFactory.getInstance(PBKDF2_ALGO)
         val spec = PBEKeySpec(passphrase.toCharArray(), salt, iterations, 256)
-        val keyBytes = factory.generateSecret(spec).encoded
-        spec.clearPassword()
-        return SecretKeySpec(keyBytes, "AES")
+        return try {
+            val keyBytes = factory.generateSecret(spec).encoded
+            SecretKeySpec(keyBytes, "AES")
+        } finally {
+            spec.clearPassword()
+        }
     }
 }

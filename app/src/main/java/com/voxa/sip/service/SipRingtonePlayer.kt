@@ -22,12 +22,15 @@ class SipRingtonePlayer(
 ) {
     private val TAG = "SipService"
 
+    private val stateLock = Any()
     private var ringtone: Ringtone? = null
     private var mediaPlayer: android.media.MediaPlayer? = null
+    @Volatile
     private var isPlayingRingtone = false
     private var ringtoneJob: Job? = null
     private var ringtoneWakeLock: PowerManager.WakeLock? = null
     private var vibrator: Vibrator? = null
+    private var ringtoneSessionId = 0L
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
@@ -42,27 +45,31 @@ class SipRingtonePlayer(
     }
 
     fun playRingtone() {
-        if (isPlayingRingtone || ringtone?.isPlaying == true || mediaPlayer?.isPlaying == true) return
-        ringtoneJob?.cancel()
+        val sessionToken: Long
+        synchronized(stateLock) {
+            if (isPlayingRingtone || ringtone?.isPlaying == true || mediaPlayer?.isPlaying == true) return
+            ringtoneJob?.cancel()
 
-        if (SipEngine.isDndActive()) {
-            Log.d(TAG, "DND active, skipping ringtone and vibration")
-            return
+            if (SipEngine.isDndActive()) {
+                Log.d(TAG, "DND active, skipping ringtone and vibration")
+                return
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+                val filter = nm?.currentInterruptionFilter
+                if (filter == android.app.NotificationManager.INTERRUPTION_FILTER_NONE ||
+                    filter == android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS
+                ) {
+                    Log.d(TAG, "System interruption filter ($filter) active, skipping ringtone")
+                    return
+                }
+            }
+            isPlayingRingtone = true
+            ringtoneSessionId += 1L
+            sessionToken = ringtoneSessionId
         }
 
         val ringerMode = audioManager.ringerMode
-        isPlayingRingtone = true
-
-        if (ringtoneWakeLock == null) {
-            val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-            ringtoneWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Voxa:ringtone_wake").apply {
-                setReferenceCounted(false)
-            }
-        }
-        try {
-            ringtoneWakeLock?.acquire(30_000L)
-        } catch (_: Throwable) {}
-
         ringtoneJob = scope.launch {
             try {
                 val dndEnabled = repo.dndEnabled.first()
@@ -73,10 +80,34 @@ class SipRingtonePlayer(
                 }
                 val ringtoneUriStr = repo.globalRingtone.first()
                 val vibrateEnabled = repo.globalVibrate.first()
+                val willAudiblyAlert = (ringerMode == AudioManager.RINGER_MODE_NORMAL && ringtoneUriStr != "silent") ||
+                    (vibrator?.hasVibrator() == true && (ringerMode == AudioManager.RINGER_MODE_VIBRATE ||
+                        (vibrateEnabled && ringerMode != AudioManager.RINGER_MODE_SILENT)))
+                if (!willAudiblyAlert) {
+                    withContext(Dispatchers.Main) { stopRingtone() }
+                    return@launch
+                }
+
+                synchronized(stateLock) {
+                    if (!isPlayingRingtone || ringtoneSessionId != sessionToken) return@launch
+                    if (ringtoneWakeLock == null) {
+                        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+                        ringtoneWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Voxa:ringtone_wake").apply {
+                            setReferenceCounted(false)
+                        }
+                    }
+                    try {
+                        ringtoneWakeLock?.acquire(30_000L)
+                    } catch (_: Throwable) {}
+                }
 
                 withContext(Dispatchers.Main) {
-                    if (!isPlayingRingtone || ringtone?.isPlaying == true || mediaPlayer?.isPlaying == true) {
-                        return@withContext
+                    synchronized(stateLock) {
+                        if (!isPlayingRingtone || ringtoneSessionId != sessionToken ||
+                            ringtone?.isPlaying == true || mediaPlayer?.isPlaying == true
+                        ) {
+                            return@withContext
+                        }
                     }
 
                     if (ringerMode == AudioManager.RINGER_MODE_NORMAL && ringtoneUriStr != "silent") {
@@ -88,7 +119,6 @@ class SipRingtonePlayer(
 
                         var mp: android.media.MediaPlayer? = null
                         try {
-                            mediaPlayer?.release()
                             mp = android.media.MediaPlayer()
                             mp.setDataSource(context, ringtoneUri)
                             mp.setAudioAttributes(
@@ -103,15 +133,22 @@ class SipRingtonePlayer(
                                 mp.prepare()
                             }
 
-                            if (!isPlayingRingtone) {
+                            var shouldStart = false
+                            synchronized(stateLock) {
+                                shouldStart = isPlayingRingtone && ringtoneSessionId == sessionToken
+                                if (shouldStart) {
+                                    mediaPlayer?.release()
+                                    mediaPlayer = mp
+                                }
+                            }
+                            if (!shouldStart) {
                                 mp.release()
                                 return@withContext
                             }
                             mp.start()
-                            mediaPlayer = mp
                         } catch (e: Exception) {
                             Log.e(TAG, "MediaPlayer failed for ringtone, falling back to RingtoneManager", e)
-                            mp?.release()
+                            runCatching { mp?.release() }
                             var fallback = RingtoneManager.getRingtone(context, ringtoneUri)
                             if (fallback == null) {
                                 // Unresolvable URI (e.g. an old name-form android.resource
@@ -121,11 +158,22 @@ class SipRingtonePlayer(
                                     context, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
                                 )
                             }
-                            ringtone = fallback
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                                ringtone?.isLooping = true
+                                fallback?.isLooping = true
                             }
-                            ringtone?.play()
+                            val shouldPlayFallback = synchronized(stateLock) {
+                                if (!isPlayingRingtone || ringtoneSessionId != sessionToken) {
+                                    false
+                                } else {
+                                    ringtone = fallback
+                                    true
+                                }
+                            }
+                            if (shouldPlayFallback) {
+                                fallback?.play()
+                            } else {
+                                runCatching { fallback?.stop() }
+                            }
                         }
                     }
 
@@ -180,25 +228,33 @@ class SipRingtonePlayer(
     }
 
     fun stopRingtone() {
-        ringtoneJob?.cancel()
-        ringtoneJob = null
-        isPlayingRingtone = false
-        try {
-            ringtoneWakeLock?.let { if (it.isHeld) it.release() }
-        } catch (_: Throwable) {}
-        try {
-            ringtone?.stop()
-            ringtone = null
-        } catch (_: Throwable) {}
-        try {
-            mediaPlayer?.stop()
-        } catch (_: Throwable) {}
-        try {
-            mediaPlayer?.release()
-            mediaPlayer = null
-        } catch (_: Throwable) {}
-        try {
-            vibrator?.cancel()
-        } catch (_: Throwable) {}
+        synchronized(stateLock) {
+            isPlayingRingtone = false
+            ringtoneSessionId += 1L
+            ringtoneJob?.cancel()
+            ringtoneJob = null
+            try {
+                ringtoneWakeLock?.let { if (it.isHeld) it.release() }
+            } catch (_: Throwable) {}
+            try {
+                ringtone?.stop()
+                ringtone = null
+            } catch (_: Throwable) {}
+            try {
+                mediaPlayer?.stop()
+            } catch (_: Throwable) {}
+            try {
+                mediaPlayer?.release()
+                mediaPlayer = null
+            } catch (_: Throwable) {}
+            try {
+                vibrator?.cancel()
+            } catch (_: Throwable) {}
+        }
+    }
+
+    fun destroy() {
+        stopRingtone()
+        scope.cancel()
     }
 }

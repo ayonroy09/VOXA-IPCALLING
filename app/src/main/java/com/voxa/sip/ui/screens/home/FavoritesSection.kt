@@ -33,9 +33,9 @@ import coil.compose.AsyncImage
 import com.voxa.sip.data.model.Contact
 import com.voxa.sip.ui.screens.clickableNoRipple
 import com.voxa.sip.ui.screens.clickableWithRipple
+import com.voxa.sip.ui.theme.VoxaAmber
 import com.voxa.sip.ui.theme.VoxaElevation
 import com.voxa.sip.ui.theme.VoxaRadius
-import com.voxa.sip.ui.theme.VoxaSignal
 import com.voxa.sip.ui.theme.VoxaSpace
 
 @Composable
@@ -107,7 +107,7 @@ fun FavoriteContactChip(
                     Icon(
                         imageVector = Icons.Default.Star,
                         contentDescription = "Remove ${contact.name} from favorites",
-                        tint = VoxaSignal.amber,
+                        tint = VoxaAmber,
                         modifier = Modifier.size(14.dp)
                     )
                 }

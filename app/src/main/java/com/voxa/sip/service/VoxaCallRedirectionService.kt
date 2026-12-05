@@ -186,17 +186,20 @@ class VoxaCallRedirectionService : CallRedirectionService() {
     }
 
     /**
-     * Hand this one Telecom call to Voxa's own calling account instead of cancelling it and
-     * opening a second call in the app. Google Phone then labels the live call with Voxa
-     * (from [TelecomHelper.selfManagedExtras]' caller-display name) rather than with the SIM
-     * carrier it labelled the SIM call with while the two calls were separate.
+     * Redirects the Telecom call ONLY when Voxa's `CAPABILITY_CALL_PROVIDER` system calling
+     * account is enabled; `CallRedirectionService.redirectCall()` cannot target a `SELF_MANAGED`
+     * PhoneAccount (Telecom rejects it asynchronously and leaves the call unplaced).
      */
     private fun redirectToVoxa(number: String): Boolean {
+        if (!TelecomHelper.isSystemPhoneAccountEnabled(this)) {
+            Log.d(TAG, "redirectToVoxa: system Calling Account not enabled — using direct Voxa leg")
+            return false
+        }
         return try {
-            val handle = TelecomHelper.getPhoneAccountHandle(this)
+            val handle = TelecomHelper.getSystemPhoneAccountHandle(this)
             val uri = Uri.parse("tel:" + Uri.encode(number))
             redirectCall(uri, handle, true)
-            Log.i(TAG, "Redirected $number to Voxa's calling account")
+            Log.i(TAG, "Redirected $number to Voxa's system Calling Account")
             true
         } catch (e: Throwable) {
             Log.w(TAG, "redirectCall failed, falling back to in-app call: ${e.message}")

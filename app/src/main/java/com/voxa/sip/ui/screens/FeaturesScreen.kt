@@ -128,7 +128,7 @@ fun FeaturesScreen(
             badge = "Low Power",
             description = "Voxa lets your phone sleep deeply when you aren't on a call — no constant background battery drain. Choose between Max Battery Saver, Balanced, or Strongest Connection anytime.",
             icon = Icons.Default.BatterySaver,
-            accent = Color(0xFF22C55E),
+            accent = VoxaEmerald,
             actionLabel = "Open Power Settings",
             targetRoute = NavDest.Settings.route
         ),

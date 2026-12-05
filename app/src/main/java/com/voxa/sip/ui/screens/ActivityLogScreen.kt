@@ -131,16 +131,16 @@ fun ActivityLogScreen(
                     contentPadding = PaddingValues(8.dp)
                 ) {
                     items(logs) { logLine ->
-                        val color = when {
-                            logLine.contains("[ERROR]") || logLine.contains("failed") || logLine.contains("Error") -> Color(0xFFF44336) // Red
-                            logLine.contains("DISCONNECTED") || logLine.contains("UNREGISTERED") -> Color(0xFFFF9800) // Orange
-                            logLine.contains("REGISTERED") || logLine.contains("CONFIRMED") -> Color(0xFF4CAF50) // Green
-                            logLine.contains("SipEngine:") || logLine.contains("SipService:") -> Color(0xFF00BCD4) // Cyan
-                            else -> Color(0xFFECEFF1) // Off-white
-                        }
-                        Text(
-                            text = logLine,
-                            color = if (isGlass) (if (color == Color(0xFFECEFF1)) Color.White else color) else color,
+                    val color = when {
+                        logLine.contains("[ERROR]") || logLine.contains("failed") || logLine.contains("Error") -> com.voxa.sip.ui.theme.VoxaSignal.coralDark
+                        logLine.contains("DISCONNECTED") || logLine.contains("UNREGISTERED") -> com.voxa.sip.ui.theme.VoxaSignal.amberDark
+                        logLine.contains("REGISTERED") || logLine.contains("CONFIRMED") -> com.voxa.sip.ui.theme.VoxaSignal.emeraldDark
+                        logLine.contains("SipEngine:") || logLine.contains("SipService:") -> com.voxa.sip.ui.theme.VoxaSignal.tealDark
+                        else -> com.voxa.sip.ui.theme.VoxaSignal.chalk
+                    }
+                    Text(
+                        text = logLine,
+                        color = if (isGlass) (if (color == com.voxa.sip.ui.theme.VoxaSignal.chalk) Color.White else color) else color,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp,
                             modifier = Modifier

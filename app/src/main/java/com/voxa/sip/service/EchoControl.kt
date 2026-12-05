@@ -26,4 +26,45 @@ object EchoControl {
 
     fun isConfigured(tailMs: Long = TAIL_MS, options: Long = OPTIONS): Boolean =
         tailMs > 0 && options >= 0
+
+    /**
+     * Resolves whether acoustic echo cancellation and noise suppression should be active
+     * for a call. [SettingsScreen] exposes global toggles (defaulting to `true`), while
+     * [com.voxa.sip.data.model.SipAccount] fields default to `false` for backward compatibility
+     * and can still opt-in per account.
+     */
+    fun resolveAudioProcessing(
+        globalEcEnabled: Boolean,
+        globalNsEnabled: Boolean,
+        accountEcEnabled: Boolean,
+        accountNsEnabled: Boolean
+    ): Pair<Boolean, Boolean> {
+        val ec = globalEcEnabled || accountEcEnabled
+        val ns = ec && (globalNsEnabled || accountNsEnabled)
+        return ec to ns
+    }
+
+    /**
+     * Computes PJSIP codec priority inside valid uint8 bounds (0..255).
+     * Explicit user preference ([targetCodecId]) receives 250 so it strictly beats
+     * Opus's default (235) and all lower codecs.
+     */
+    fun resolveCodecPriority(
+        codecIdLower: String,
+        targetCodecId: String,
+        isEnabled: Boolean
+    ): Int {
+        val base = when {
+            codecIdLower.contains("telephone-event") || codecIdLower.contains("telephone_event") -> 100
+            codecIdLower.startsWith("opus") -> 235
+            codecIdLower.startsWith("g722") -> 220
+            codecIdLower.startsWith("pcma") -> 180
+            codecIdLower.startsWith("pcmu") -> 170
+            codecIdLower.startsWith("g729") -> 160
+            codecIdLower.startsWith("gsm") -> 140
+            else -> 0
+        }
+        if (!isEnabled) return 0
+        return if (codecIdLower.startsWith(targetCodecId)) maxOf(base, 250) else base
+    }
 }

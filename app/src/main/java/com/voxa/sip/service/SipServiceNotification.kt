@@ -86,7 +86,7 @@ fun buildServiceNotification(context: Context): Notification {
         .setContentTitle("Voxa")
         .setContentText("Ready for calls • Low-power mode")
         .setSmallIcon(R.drawable.ic_notif_call)
-        .setColor(android.graphics.Color.parseColor("#06B6D4"))
+        .setColor(android.graphics.Color.parseColor("#2F6B4F"))
         .setContentIntent(intent)
         .setSilent(true)
         .setOngoing(true)
@@ -102,9 +102,9 @@ fun cancelIncomingNotification(context: Context) {
 
 fun showMissedCallNotification(context: Context, callerName: String, remoteUri: String) {
     val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-    val displayName = callerName.ifBlank {
-        remoteUri.removePrefix("sip:").substringBefore("@")
-    }
+    val displayName = callerName
+        .ifBlank { com.voxa.sip.ui.screens.cleanUri(remoteUri) }
+        .ifBlank { "Unknown caller" }
 
     val tapIntent = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -118,13 +118,15 @@ fun showMissedCallNotification(context: Context, callerName: String, remoteUri: 
         .setContentTitle("Missed call")
         .setContentText(displayName)
         .setSmallIcon(R.drawable.ic_notif_call)
+        .setColor(android.graphics.Color.parseColor("#2F6B4F"))
         .setContentIntent(tapPi)
         .setAutoCancel(true)
         .setPriority(NotificationCompat.PRIORITY_HIGH)
         .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         .build()
-    nm.notify(NOTIF_ID_MISSED, notif)
+    val notifId = NOTIF_ID_MISSED + ((System.currentTimeMillis() / 100L) % 500L).toInt()
+    nm.notify(notifId, notif)
 }
 
 fun showCallNotificationStatic(context: Context, callerName: String = "", callId: Int = -1) {
@@ -135,15 +137,16 @@ fun showCallNotificationStatic(context: Context, callerName: String = "", callId
         return
     }
 
+    val isIncomingRinging = session.direction == CallDirection.INCOMING &&
+            (session.state == CallState.INCOMING || session.state == CallState.EARLY)
+
     // When Google Phone / Android Telecom natively manages this call (SYSTEM_DIALER mode),
     // Google Phone already renders the full-screen call UI and ongoing/incoming call notification.
-    // Posting a second Voxa CallStyle notification causes a duplicate/phantom call alert.
-    // While Voxa's own incoming call screen is on screen it is already the alert, so the
-    // notification is just as redundant there.
+    // DND only suppresses incoming ringing alerts — never hide ongoing confirmed calls.
     val alertSurface = IncomingAlertPolicy.decide(
         isForeground = com.voxa.sip.AppState.isForeground,
         isSystemDialerManaged = session.isSystemDialerManaged,
-        isDnd = SipEngine.isDndActive()
+        isDnd = if (isIncomingRinging) SipEngine.isDndActive() else false
     )
     if (alertSurface != IncomingAlertSurface.NOTIFICATION) {
         Log.d("SipService", "showCallNotificationStatic: skipping — callId=${session.callId} surface=$alertSurface")
@@ -162,15 +165,14 @@ fun showCallNotificationStatic(context: Context, callerName: String = "", callId
     Log.d("SipService", "showCallNotificationStatic: caller=$callerName, isForeground=${com.voxa.sip.AppState.isForeground}")
 
     val targetCallId = if (callId >= 0) callId else session.callId
-    val isIncomingRinging = session.direction == CallDirection.INCOMING &&
-            (session.state == CallState.INCOMING || session.state == CallState.EARLY)
 
     val channelId = if (isIncomingRinging) NOTIF_CHANNEL_CALL else NOTIF_CHANNEL_ONGOING
     val priority = if (isIncomingRinging) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_LOW
 
-    val displayName = callerName.ifBlank { session.remoteDisplayName }.ifBlank {
-        session.remoteUri.removePrefix("sip:").substringBefore("@")
-    }
+    val displayName = callerName
+        .ifBlank { session.remoteDisplayName }
+        .ifBlank { com.voxa.sip.ui.screens.cleanUri(session.remoteUri) }
+        .ifBlank { "Unknown caller" }
 
     val callerPerson = androidx.core.app.Person.Builder()
         .setName(displayName)
@@ -187,17 +189,9 @@ fun showCallNotificationStatic(context: Context, callerName: String = "", callId
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
-    val hangupPi = PendingIntent.getService(
-        context, 2,
-        Intent(context, SipService::class.java).apply {
-            action = ACTION_HANGUP
-            putExtra("callId", targetCallId)
-        },
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-    )
-
     val notifBuilder = NotificationCompat.Builder(context, channelId)
         .setSmallIcon(R.drawable.ic_notif_call)
+        .setColor(android.graphics.Color.parseColor("#2F6B4F"))
         .setPriority(priority)
         .setCategory(NotificationCompat.CATEGORY_CALL)
         .setContentIntent(contentPi)
@@ -217,7 +211,7 @@ fun showCallNotificationStatic(context: Context, callerName: String = "", callId
         )
 
         val declinePi = PendingIntent.getService(
-            context, 2,
+            context, 3,
             Intent(context, SipService::class.java).apply {
                 action = ACTION_DECLINE
                 putExtra("callId", targetCallId)
@@ -233,6 +227,14 @@ fun showCallNotificationStatic(context: Context, callerName: String = "", callId
             notifBuilder.setFullScreenIntent(contentPi, true)
         }
     } else {
+        val hangupPi = PendingIntent.getService(
+            context, 2,
+            Intent(context, SipService::class.java).apply {
+                action = ACTION_HANGUP
+                putExtra("callId", targetCallId)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val titleText = when (session.state) {
             CallState.CONFIRMED -> "Active Call"
             CallState.CALLING -> "Calling..."

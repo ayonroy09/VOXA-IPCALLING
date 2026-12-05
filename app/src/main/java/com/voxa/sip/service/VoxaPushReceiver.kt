@@ -33,10 +33,17 @@ class VoxaPushReceiver : BroadcastReceiver() {
         when (action) {
             SipPushManager.ACTION_PUSH_WAKE,
             UP_ACTION_MESSAGE -> {
+                if (action == UP_ACTION_MESSAGE) {
+                    val token = intent.getStringExtra("token")
+                    if (!SipPushManager.isExpectedUnifiedPushToken(context, token)) {
+                        Log.w(TAG, "Ignoring UnifiedPush MESSAGE with mismatched connector token")
+                        return
+                    }
+                }
                 Log.i(TAG, "Incoming push wake received ($action) — waking SIP engine")
                 val pendingResult = goAsync()
                 val wakeLock = SipWakeLockManager(context.applicationContext)
-                wakeLock.acquireShortBurstWakeLock(durationMs = 15_000L, reason = "push_incoming_wake")
+                wakeLock.acquireShortBurstWakeLock(durationMs = 8_000L, reason = "push_incoming_wake")
                 try {
                     val wakeIntent = Intent(context, SipService::class.java).apply {
                         this.action = SipPushManager.ACTION_PUSH_WAKE
@@ -48,13 +55,24 @@ class VoxaPushReceiver : BroadcastReceiver() {
                     }
                 } catch (e: Throwable) {
                     Log.e(TAG, "Failed to wake SipService from push: ${e.message}", e)
-                    wakeLock.releaseBurstWakeLock()
                 } finally {
+                    wakeLock.releaseBurstWakeLock()
                     pendingResult.finish()
                 }
             }
             UP_ACTION_NEW_ENDPOINT -> {
+                val token = intent.getStringExtra("token")
+                if (!SipPushManager.isExpectedUnifiedPushToken(context, token)) {
+                    Log.w(TAG, "Ignoring UnifiedPush NEW_ENDPOINT with unexpected connector token")
+                    return
+                }
                 val endpoint = intent.getStringExtra("endpoint") ?: return
+                if (!endpoint.startsWith("https://", ignoreCase = true) &&
+                    !endpoint.startsWith("http://", ignoreCase = true)
+                ) {
+                    Log.w(TAG, "Ignoring malformed UnifiedPush endpoint scheme")
+                    return
+                }
                 Log.i(TAG, "UnifiedPush endpoint registered")
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
@@ -71,6 +89,11 @@ class VoxaPushReceiver : BroadcastReceiver() {
                 }
             }
             UP_ACTION_UNREGISTERED -> {
+                val token = intent.getStringExtra("token")
+                if (!SipPushManager.isExpectedUnifiedPushToken(context, token)) {
+                    Log.w(TAG, "Ignoring UnifiedPush UNREGISTERED with unexpected connector token")
+                    return
+                }
                 Log.i(TAG, "UnifiedPush unregistered")
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {

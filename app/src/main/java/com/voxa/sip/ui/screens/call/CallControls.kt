@@ -21,7 +21,9 @@ import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhoneInTalk
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonChecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import com.voxa.sip.data.model.AudioDeviceMode
 import com.voxa.sip.data.model.CallSession
 import com.voxa.sip.ui.screens.clickableNoRipple
+import com.voxa.sip.ui.theme.VoxaAmber
 import com.voxa.sip.ui.theme.VoxaCoral
 import com.voxa.sip.ui.theme.VoxaRadius
 
@@ -48,6 +51,7 @@ fun CallControls(
     onKeypad: () -> Unit,
     onMute: () -> Unit,
     onSpeaker: () -> Unit,
+    onHold: () -> Unit = {},
     onRecord: () -> Unit,
     audioDeviceMode: AudioDeviceMode = AudioDeviceMode.EARPIECE,
     photoMode: Boolean = false
@@ -92,6 +96,16 @@ fun CallControls(
                 modifier = Modifier.weight(1f),
                 photoMode = photoMode,
                 onClick = onSpeaker
+            )
+            CallControlButton(
+                icon = if (session.isOnHold) Icons.Default.PlayArrow else Icons.Default.Pause,
+                label = if (session.isOnHold) "Resume" else "Hold",
+                active = session.isOnHold,
+                activeColor = VoxaAmber,
+                enabled = isActive,
+                modifier = Modifier.weight(1f),
+                photoMode = photoMode,
+                onClick = onHold
             )
             CallControlButton(
                 icon = Icons.Default.RadioButtonChecked,
@@ -186,8 +200,11 @@ fun CallControlButton(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
-                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+            color = when {
+                applyGlass -> Color.White.copy(alpha = 0.85f)
+                enabled -> MaterialTheme.colorScheme.onSurfaceVariant
+                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+            }
         )
     }
 }

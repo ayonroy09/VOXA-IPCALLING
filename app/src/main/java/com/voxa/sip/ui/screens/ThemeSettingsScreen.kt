@@ -166,123 +166,103 @@ private fun ThemePreviewCard(
                         }
                     }
 
-                    // Title bar mock
-                    Row(
+                    // Mini Soft Dial LineCard mock
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
                             .background(preview.surface.copy(alpha = if (isGlass) 0.85f else 1f))
-                            .clip(RoundedCornerShape(8.dp))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .border(0.5.dp, preview.onSurface.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+                            .padding(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Dialpad,
-                            contentDescription = null,
-                            tint = preview.primary,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(5.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(preview.onSurface.copy(alpha = 0.7f))
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(5.dp)
+                                        .clip(CircleShape)
+                                        .background(preview.primary)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .width(34.dp)
+                                        .height(4.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(preview.onSurface.copy(alpha = 0.72f))
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.55f)
+                                    .height(3.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(preview.onSurface.copy(alpha = 0.3f))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(14.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(preview.primary),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(26.dp)
+                                        .height(3.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(preview.onPrimary)
+                                )
+                            }
+                        }
                     }
 
                     Spacer(Modifier.height(6.dp))
 
-                    // Card row mock
-                    Row(
+                    // Mini Soft Dial floating pill dock mock
+                    Box(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
-                                .height(28.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(preview.surface.copy(alpha = if (isGlass) 0.85f else 1f))
+                                .fillMaxWidth(0.76f)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(preview.surface.copy(alpha = if (isGlass) 0.9f else 1f))
+                                .border(0.5.dp, preview.onSurface.copy(alpha = 0.1f), RoundedCornerShape(999.dp))
+                                .padding(vertical = 4.dp, horizontal = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(
-                                modifier = Modifier.padding(5.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(preview.secondary)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.6f)
-                                        .height(4.dp)
-                                        .clip(RoundedCornerShape(1.dp))
-                                        .background(preview.onSurface.copy(alpha = 0.5f))
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.4f)
-                                        .height(3.dp)
-                                        .clip(RoundedCornerShape(1.dp))
-                                        .background(preview.onSurface.copy(alpha = 0.25f))
+                                Icon(
+                                    imageVector = Icons.Rounded.Phone,
+                                    contentDescription = null,
+                                    tint = preview.primary,
+                                    modifier = Modifier.size(9.dp)
                                 )
                             }
+                            Icon(
+                                imageVector = Icons.Rounded.AccessTime,
+                                contentDescription = null,
+                                tint = preview.onSurface.copy(alpha = 0.45f),
+                                modifier = Modifier.size(9.dp)
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.Person,
+                                contentDescription = null,
+                                tint = preview.onSurface.copy(alpha = 0.45f),
+                                modifier = Modifier.size(9.dp)
+                            )
                         }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(28.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(preview.surface.copy(alpha = if (isGlass) 0.85f else 1f))
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(5.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.5f)
-                                        .height(4.dp)
-                                        .clip(RoundedCornerShape(1.dp))
-                                        .background(preview.onSurface.copy(alpha = 0.5f))
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.35f)
-                                        .height(3.dp)
-                                        .clip(RoundedCornerShape(1.dp))
-                                        .background(preview.onSurface.copy(alpha = 0.25f))
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(4.dp))
-
-                    // Bottom nav mock
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(preview.surface.copy(alpha = if (isGlass) 0.9f else 1f))
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Phone,
-                            contentDescription = null,
-                            tint = preview.primary,
-                            modifier = Modifier.size(9.dp)
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.AccessTime,
-                            contentDescription = null,
-                            tint = preview.onSurface.copy(alpha = 0.3f),
-                            modifier = Modifier.size(9.dp)
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.Person,
-                            contentDescription = null,
-                            tint = preview.onSurface.copy(alpha = 0.3f),
-                            modifier = Modifier.size(9.dp)
-                        )
                     }
                 }
             }
@@ -311,12 +291,12 @@ private fun ThemePreviewCard(
                         color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
                     )
                     when (preview.label) {
-                        "System" -> Text("Follows device settings", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
-                        "Light" -> Text("Clean green, always light", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
-                        "Dark" -> Text("Dark green, easy on eyes", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
-                        "Dynamic" -> Text("Material You, wallpaper-based", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
-                        "Obsidian" -> Text("Apple-style dark glass", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
-                        "Quartz" -> Text("Apple-style light glass", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                        "System" -> Text("Follows device settings", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        "Light" -> Text("Warm paper, forest accent", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        "Dark" -> Text("Warm night, soft mint accent", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        "Dynamic" -> Text("Material You, wallpaper-based", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        "Obsidian" -> Text("Warm dark glass surface", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        "Quartz" -> Text("Warm light glass surface", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (!enabled) {
                         Text(

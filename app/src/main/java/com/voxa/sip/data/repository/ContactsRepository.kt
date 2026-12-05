@@ -63,18 +63,14 @@ class ContactsRepository(private val context: Context) {
         emit(emptyList())
     }
 
-    init {
-        try {
-            kotlinx.coroutines.runBlocking(Dispatchers.IO) {
-                buildNumberIndex()
-            }
-        } catch (_: Throwable) {}
-    }
-
+    // Pre-computed shared index belongs in companion so Service and ViewModel share it
+    // without blocking the main thread in init{}.
     companion object {
         // Pre-computed shared index for O(1) contact lookup across Service and ViewModel
         @Volatile
-        private var normalizedNumberIndex: Map<String, Contact> = emptyMap()
+        private var exactDigitsIndex: Map<String, Contact> = emptyMap()
+        @Volatile
+        private var suffixDigitsIndex: Map<String, Contact> = emptyMap()
         @Volatile
         private var cachedContactsList: List<Contact> = emptyList()
         @Volatile
@@ -109,36 +105,38 @@ class ContactsRepository(private val context: Context) {
     suspend fun buildNumberIndex() = withContext(Dispatchers.IO) {
         val contacts = contactDao.getAllContacts().first().map { it.toContact() }
         cachedContactsList = contacts
-        val index = mutableMapOf<String, Contact>()
+        val exact = mutableMapOf<String, Contact>()
+        val suffix = mutableMapOf<String, Contact>()
         for (contact in contacts) {
             for (number in contact.numbers) {
                 val digits = number.filter { it.isDigit() }
                 if (digits.length >= 3) {
-                    index[digits] = contact
-                    if (digits.length >= 10) index[digits.takeLast(10)] = contact
-                    if (digits.length >= 8) index[digits.takeLast(8)] = contact
-                    if (digits.length >= 6) index[digits.takeLast(6)] = contact
+                    exact.putIfAbsent(digits, contact)
+                    if (digits.length >= 10) suffix.putIfAbsent(digits.takeLast(10), contact)
+                    if (digits.length >= 8) suffix.putIfAbsent(digits.takeLast(8), contact)
+                    if (digits.length >= 6) suffix.putIfAbsent(digits.takeLast(6), contact)
                 }
             }
         }
-        normalizedNumberIndex = index
+        exactDigitsIndex = exact
+        suffixDigitsIndex = suffix
         indexBuilt = true
     }
 
     /**
-     * Fast contact lookup by phone number. Tries exact full digits, suffix lengths
-     * (10, 8, 6 digits), and fallback iteration for format differences.
+     * Fast contact lookup by phone number. Prioritizes exact digit matches before
+     * checking 10/8/6-digit suffixes so short collisions never shadow exact numbers.
      */
     fun findContactByNumber(phoneNumber: String, fallbackContacts: List<Contact>? = null): Contact? {
         val cleanNum = com.voxa.sip.ui.screens.cleanUri(phoneNumber)
         val digits = cleanNum.filter { it.isDigit() }
 
-        // 1. Try fast index lookup
+        // 1. Try fast index lookup (exact digits first, then longest suffix)
         if (digits.isNotBlank()) {
-            normalizedNumberIndex[digits]?.let { return it }
-            if (digits.length >= 10) normalizedNumberIndex[digits.takeLast(10)]?.let { return it }
-            if (digits.length >= 8) normalizedNumberIndex[digits.takeLast(8)]?.let { return it }
-            if (digits.length >= 6) normalizedNumberIndex[digits.takeLast(6)]?.let { return it }
+            exactDigitsIndex[digits]?.let { return it }
+            if (digits.length >= 10) suffixDigitsIndex[digits.takeLast(10)]?.let { return it }
+            if (digits.length >= 8) suffixDigitsIndex[digits.takeLast(8)]?.let { return it }
+            if (digits.length >= 6) suffixDigitsIndex[digits.takeLast(6)]?.let { return it }
         }
 
         // 2. Fallback to searching the provided list or cached contacts
@@ -272,15 +270,15 @@ class ContactsRepository(private val context: Context) {
                 val starredIndex = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.STARRED)
 
                 while (it.moveToNext()) {
-                    val id = it.getString(idIndex)
-                    val name = it.getString(nameIndex) ?: "Unknown"
-                    val number = it.getString(numberIndex) ?: ""
+                    val id = (if (idIndex >= 0) it.getString(idIndex) else null) ?: continue
+                    val name = (if (nameIndex >= 0) it.getString(nameIndex) else null) ?: "Unknown"
+                    val number = (if (numberIndex >= 0) it.getString(numberIndex) else null) ?: ""
                     val photoUriStr = (if (photoUriIndex >= 0) it.getString(photoUriIndex) else null)
                         ?: (if (photoThumbIndex >= 0) it.getString(photoThumbIndex) else null)
                     // Local flag wins once cached; only seed from the device's
                     // STARRED flag on the very first sync.
                     val isFavorite = id in existingFavorites ||
-                        (isFirstSync && it.getInt(starredIndex) == 1)
+                        (isFirstSync && starredIndex >= 0 && it.getInt(starredIndex) == 1)
 
                     val photoUri = photoUriStr?.toUri()
                     val existingContact = contactsMap[id]
@@ -481,7 +479,7 @@ class ContactsRepository(private val context: Context) {
                     val key = "$pkgName|$mimeType"
                     if (!seenActions.add(key)) continue
 
-                    val appLabel = resolveInfo.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() } ?: pkgName
+                    val appLabel = resolveInfo.loadLabel(pm).toString().takeIf { it.isNotBlank() } ?: pkgName
                     val rawSummary = if (data3Idx >= 0) cursor.getString(data3Idx) else null
                     val rawData1 = if (data1Idx >= 0) cursor.getString(data1Idx) else null
                     val summary = rawSummary?.takeIf { it.isNotBlank() }

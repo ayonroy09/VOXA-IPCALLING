@@ -10,6 +10,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.ContactsContract
@@ -111,7 +112,7 @@ class SipViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, "Default")
         
     val keypadDesign: StateFlow<KeypadDesign> = repo.keypadDesign
-        .stateIn(viewModelScope, SharingStarted.Eagerly, KeypadDesign.Grid)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, KeypadDesign.Rounded)
 
     val incomingCallMode: StateFlow<IncomingCallMode> = repo.incomingCallMode
         .stateIn(viewModelScope, SharingStarted.Eagerly, IncomingCallMode.Slider)
@@ -160,7 +161,14 @@ class SipViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setCallIntegrationMode(context: Context, mode: CallIntegrationMode) = viewModelScope.launch {
         repo.setCallIntegrationMode(mode)
-        TelecomHelper.registerPhoneAccount(context.applicationContext, mode, syncSystemCallLog.value)
+        val acc = activeAccount.value
+        TelecomHelper.registerPhoneAccount(
+            context.applicationContext,
+            mode,
+            syncSystemCallLog.value,
+            accountLabel = acc?.displayName?.ifBlank { "${acc.username}@${acc.domain}" },
+            sipAddress = acc?.let { "${it.username}@${it.domain}" }
+        )
     }
 
     fun setRedirectionBehavior(behavior: RedirectionBehavior) = viewModelScope.launch {
@@ -173,7 +181,14 @@ class SipViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setSyncSystemCallLog(context: Context, enabled: Boolean) = viewModelScope.launch {
         repo.setSyncSystemCallLog(enabled)
-        TelecomHelper.registerPhoneAccount(context.applicationContext, callIntegrationMode.value, enabled)
+        val acc = activeAccount.value
+        TelecomHelper.registerPhoneAccount(
+            context.applicationContext,
+            callIntegrationMode.value,
+            enabled,
+            accountLabel = acc?.displayName?.ifBlank { "${acc.username}@${acc.domain}" },
+            sipAddress = acc?.let { "${it.username}@${it.domain}" }
+        )
     }
 
     suspend fun exportEncryptedBackup(passphrase: String): String =
@@ -247,7 +262,21 @@ class SipViewModel(app: Application) : AndroidViewModel(app) {
     fun showAdGate(context: Context? = null, onComplete: (() -> Unit)? = null) { onComplete?.invoke() }
     fun triggerAdGate(context: Context) {}
     fun incrementRecordingAction(context: Context? = null, onAction: () -> Unit = {}) { onAction() }
-    fun resetSettings(context: Context? = null) {}
+    fun resetSettings(context: Context? = null) = viewModelScope.launch {
+        repo.resetSettings()
+        if (context != null) {
+            val appCtx = context.applicationContext
+            com.voxa.sip.util.AppIconHelper.setAppIcon(appCtx, "Default")
+            val acc = activeAccount.value
+            TelecomHelper.registerPhoneAccount(
+                appCtx,
+                CallIntegrationMode.DISABLED,
+                true,
+                accountLabel = acc?.displayName?.ifBlank { "${acc.username}@${acc.domain}" },
+                sipAddress = acc?.let { "${it.username}@${it.domain}" }
+            )
+        }
+    }
 
     fun runServerInspection(host: String) {
         val targetHost = host.trim().removePrefix("sip:").substringBefore(":").substringBefore("@")
@@ -388,11 +417,13 @@ class SipViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
 
+        val (method, accepted) = SipEngine.probeDtmf('1')
         return com.voxa.sip.data.model.DtmfResult(
-            status = InspectStatus.PASS,
-            method = "RFC 2833 (In-Band / RTP)",
+            status = if (accepted) InspectStatus.PASS else InspectStatus.FAIL,
+            method = method,
             digit = '1',
-            accepted = true
+            accepted = accepted,
+            error = if (accepted) null else "DTMF probe failed ($method)"
         )
     }
     fun answerCall() { val session = callSession.value; if (session != null) SipEngine.answerCall(session.callId) }
@@ -411,9 +442,11 @@ class SipViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateBluetoothAvailability() {
         val am = getApplication<Application>().getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val hasBt = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+        val hasBt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
-                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        it.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
             }
         } else {
             @Suppress("DEPRECATION")
@@ -578,12 +611,26 @@ class SipViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch {
-            callSession.map { it == null }.distinctUntilChanged().collect { isNull ->
-                if (isNull) {
+            var wasOutgoingCall = false
+            callSession.collect { session ->
+                if (session == null) {
                     _isEndingCall.value = false
-                    _dialString.value = TextFieldValue("")
+                    if (wasOutgoingCall) {
+                        _dialString.value = TextFieldValue("")
+                        wasOutgoingCall = false
+                    }
                     _audioDeviceMode.value = AudioDeviceMode.EARPIECE
                 } else {
+                    if (session.direction == com.voxa.sip.data.model.CallDirection.OUTGOING) {
+                        wasOutgoingCall = true
+                    }
+                    if (!session.isSystemDialerManaged) {
+                        _audioDeviceMode.value = when {
+                            session.isSpeaker -> AudioDeviceMode.SPEAKER
+                            _audioDeviceMode.value == AudioDeviceMode.BLUETOOTH && _hasBluetoothDevice.value -> AudioDeviceMode.BLUETOOTH
+                            else -> AudioDeviceMode.EARPIECE
+                        }
+                    }
                     updateBluetoothAvailability()
                 }
             }
@@ -806,7 +853,10 @@ class SipViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteAccount(id: String) = viewModelScope.launch(Dispatchers.IO) {
+        SipEngine.removeAccount(id)
         repo.deleteAccount(id)
+        lastBalanceFetchMs.remove(id)
+        _balances.value = _balances.value - id
     }
 
     fun setDefaultAccount(id: String) = viewModelScope.launch { repo.setDefault(id) }
@@ -841,13 +891,13 @@ class SipViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (account.id in _balanceLoading.value) return
-        lastBalanceFetchMs[account.id] = now
 
         viewModelScope.launch {
             _balanceLoading.value = _balanceLoading.value + account.id
             try {
                 val balance = BalanceRepository.fetchBalance(account)
                 if (!balance.isNullOrBlank()) {
+                    lastBalanceFetchMs[account.id] = now
                     val current = _balances.value.toMutableMap()
                     current[account.id] = balance
                     current[username] = balance
@@ -858,17 +908,4 @@ class SipViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
-}
-
-fun cleanUri(uri: String): String {
-    var s = uri
-    if (s.startsWith("sip:", ignoreCase = true)) s = s.substring(4)
-    val atIdx = s.indexOf('@')
-    if (atIdx != -1) s = s.substring(0, atIdx)
-    return s
-}
-
-fun cleanDisplayName(name: String, uri: String): String {
-    val clean = name.trim().removeSurrounding("\"", "\"")
-    return if (clean.isNotBlank() && clean != uri && clean != "sip:$uri") clean else cleanUri(uri)
 }

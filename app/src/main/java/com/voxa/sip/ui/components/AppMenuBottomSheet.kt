@@ -219,7 +219,7 @@ fun AppMenuBottomSheet(
                     icon = Icons.Default.Mic,
                     title = "Recordings",
                     subtitle = "Audio files",
-                    tint = Color(0xFFE57373),
+                    tint = com.voxa.sip.ui.theme.VoxaCoral,
                     onClick = {
                         onDismissRequest()
                         onNavigate(NavDest.Recordings.route)
@@ -230,7 +230,7 @@ fun AppMenuBottomSheet(
                     icon = Icons.Default.Call,
                     title = "Call Style",
                     subtitle = "Banner/Full",
-                    tint = Color(0xFF4CAF50),
+                    tint = com.voxa.sip.ui.theme.VoxaEmerald,
                     onClick = {
                         onDismissRequest()
                         onNavigate(NavDest.IncomingCallStyle.route)
@@ -250,7 +250,7 @@ fun AppMenuBottomSheet(
                     icon = Icons.Default.Dialpad,
                     title = "Dialpad Style",
                     subtitle = "Grid/Rounded/Ring",
-                    tint = Color(0xFF64B5F6),
+                    tint = com.voxa.sip.ui.theme.VoxaTeal,
                     onClick = {
                         onDismissRequest()
                         onNavigate(NavDest.DialpadStyle.route)
@@ -261,7 +261,7 @@ fun AppMenuBottomSheet(
                     icon = Icons.Default.Audiotrack,
                     title = "Codecs",
                     subtitle = "Audio setup",
-                    tint = Color(0xFFFFB74D),
+                    tint = com.voxa.sip.ui.theme.VoxaAmber,
                     onClick = {
                         onDismissRequest()
                         onNavigate(NavDest.AudioCodecs.route)
@@ -272,7 +272,7 @@ fun AppMenuBottomSheet(
                     icon = Icons.Default.Palette,
                     title = "Themes",
                     subtitle = "Appearance",
-                    tint = Color(0xFFBA68C8),
+                    tint = MaterialTheme.colorScheme.secondary,
                     onClick = {
                         onDismissRequest()
                         onNavigate(NavDest.ThemeSettings.route)

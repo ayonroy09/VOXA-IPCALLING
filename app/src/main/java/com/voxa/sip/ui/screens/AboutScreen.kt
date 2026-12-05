@@ -76,7 +76,7 @@ fun AboutScreen(
             }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Voxa 4.4", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+                Text("Voxa ${com.voxa.sip.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
                 Text(
                     text = "Version $currentVersion • Clear, Private Internet Calling",
                     style = MaterialTheme.typography.bodyMedium,
@@ -105,14 +105,13 @@ fun AboutScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("What's new in 4.4", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("What's new in $currentVersion", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
-                        "• New look: the \"Signal\" redesign — jade accent, warm neutrals, a labelled navigation dock and wide dialpad keys\n" +
+                        "• Soft Dial visual polish: refined warm paper & night surfaces, tabular dialpad digits, hold controls, and theme previews\n" +
                         "• One design-token layer now drives colour, spacing, radii, elevation and motion\n" +
-                        "• Fixed: random crashes and the app closing by itself after an update (database repair, schema v4)\n" +
-                        "• Fixed: a corrupt settings file no longer crash-loops the app\n" +
+                        "• Hardened SIP engine lifecycle, recording capture, Telecom handoff, and Push wake-up reliability\n" +
                         "• Status colours now stay readable in every theme (light, dark and both glass looks)\n" +
-                        "• Google Phone integration is now an optional experimental setting",
+                        "• Google Phone integration is optional under Settings",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
