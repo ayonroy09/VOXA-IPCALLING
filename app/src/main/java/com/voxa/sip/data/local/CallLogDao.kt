@@ -11,6 +11,9 @@ interface CallLogDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entry: CallLogEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(entries: List<CallLogEntity>)
+
     @Delete
     suspend fun delete(entry: CallLogEntity)
 

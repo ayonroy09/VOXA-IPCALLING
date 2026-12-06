@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.GraphicEq
@@ -41,15 +43,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.voxa.sip.ui.components.VoxaTopBar
 import com.voxa.sip.ui.SipViewModel
+import com.voxa.sip.ui.theme.VoxaRadius
+import com.voxa.sip.ui.theme.VoxaSpace
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,7 +96,15 @@ fun RecordingsScreen(
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             if (recordings.isEmpty()) {
-                Box(Modifier.weight(1f).fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .widthIn(max = 760.dp)
+                        .fillMaxWidth()
+                        .align(Alignment.CenterHorizontally)
+                        .padding(VoxaSpace.xxl),
+                    contentAlignment = Alignment.Center
+                ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -118,7 +130,13 @@ fun RecordingsScreen(
                     }
                 }
             } else {
-                LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(
+                    Modifier
+                        .weight(1f)
+                        .widthIn(max = 760.dp)
+                        .fillMaxWidth()
+                        .align(Alignment.CenterHorizontally)
+                ) {
                     items(recordings, key = { it.absolutePath }) { file ->
                         RecordingItem(
                             file = file,
@@ -199,11 +217,16 @@ fun RecordingsScreen(
 @Composable
 fun RecordingItem(file: File, isPlaying: Boolean, onPlay: () -> Unit, onDelete: () -> Unit, onShare: () -> Unit) {
     val context = LocalContext.current
-    val dateStr = SimpleDateFormat("MMM d, yyyy h:mm a", Locale.getDefault()).format(Date(file.lastModified()))
-    val sizeStr = "%.2f MB".format(file.length().toDouble() / (1024 * 1024))
+    val locale = LocalConfiguration.current.locales[0]
+    val dateStr = SimpleDateFormat("MMM d, yyyy h:mm a", locale).format(Date(file.lastModified()))
+    val sizeStr = String.format(locale, "%.2f MB", file.length().toDouble() / (1024 * 1024))
 
     Surface(
-        modifier = Modifier.fillMaxWidth().clickableWithRipple { onPlay() },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = VoxaSpace.md, vertical = VoxaSpace.xs)
+            .clickableWithRipple { onPlay() },
+        shape = RoundedCornerShape(VoxaRadius.card),
         color = if (isPlaying) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
         } else {
@@ -212,7 +235,7 @@ fun RecordingItem(file: File, isPlaying: Boolean, onPlay: () -> Unit, onDelete: 
     ) {
         Column {
             Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                modifier = Modifier.padding(horizontal = VoxaSpace.lg, vertical = VoxaSpace.md),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
@@ -240,7 +263,10 @@ fun RecordingItem(file: File, isPlaying: Boolean, onPlay: () -> Unit, onDelete: 
                     Icon(Icons.Default.Delete, "Delete recording", tint = MaterialTheme.colorScheme.error)
                 }
             }
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = VoxaSpace.lg),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
         }
     }
 }
