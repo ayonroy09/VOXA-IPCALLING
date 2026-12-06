@@ -36,6 +36,16 @@ class CallLogRepository private constructor(context: Context) {
         }
     }
 
+    suspend fun insertAll(entries: List<CallLogEntry>) {
+        if (entries.isEmpty()) return
+        try {
+            dao.insertAll(entries.map(CallLogEntity::fromCallLogEntry))
+            dao.trim(MAX_HISTORY_ENTRIES)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to write call history entries: ${e.message}", e)
+        }
+    }
+
     suspend fun delete(entry: CallLogEntry) {
         try {
             dao.delete(CallLogEntity.fromCallLogEntry(entry))

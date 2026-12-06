@@ -60,7 +60,6 @@ import androidx.compose.ui.unit.sp
 import com.voxa.sip.data.model.KeypadDesign
 import com.voxa.sip.ui.SipViewModel
 import com.voxa.sip.ui.screens.dialpad.DialpadKeypad
-import com.voxa.sip.ui.theme.ForestGreen
 import com.voxa.sip.ui.theme.GlassMode
 import com.voxa.sip.ui.theme.LocalGlassMode
 import com.voxa.sip.ui.theme.glass
@@ -161,7 +160,7 @@ fun DialpadStyleScreen(
 
                 StyleOption(
                     title = "Rounded",
-                    subtitle = "Floating circular keys",
+                    subtitle = "Wide 26 dp soft-key tiles",
                     selected = keypadDesign == KeypadDesign.Rounded,
                     testTag = "dialpad_style_rounded",
                     onClick = { vm.setKeypadDesign(context, KeypadDesign.Rounded) }
@@ -190,7 +189,7 @@ private fun DialerMockPreviewCard(
     val isGlass = LocalGlassMode.current != GlassMode.None
     val keys = remember {
         listOf(
-            Triple("1", "⠀", null),
+            Triple("1", "", null),
             Triple("2", "ABC", null),
             Triple("3", "DEF", null),
             Triple("4", "GHI", null),
@@ -304,7 +303,8 @@ private fun DialerMockPreviewCard(
                         style = MaterialTheme.typography.headlineSmall.copy(
                             fontSize = 23.sp,
                             fontWeight = FontWeight.Normal,
-                            textAlign = TextAlign.Center
+                            textAlign = TextAlign.Center,
+                            fontFeatureSettings = "tnum"
                         ),
                         color = if (previewNumber.isEmpty()) {
                             MaterialTheme.colorScheme.outline
@@ -355,7 +355,7 @@ private fun DialerMockPreviewCard(
                     Surface(
                         onClick = onResetPreview,
                         shape = CircleShape,
-                        color = ForestGreen,
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
                             .width(124.dp)
                             .height(48.dp)
@@ -364,7 +364,7 @@ private fun DialerMockPreviewCard(
                             Icon(
                                 imageVector = Icons.Default.Call,
                                 contentDescription = "Call",
-                                tint = Color.White,
+                                tint = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(22.dp)
                             )
                         }

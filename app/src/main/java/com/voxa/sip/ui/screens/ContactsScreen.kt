@@ -66,6 +66,7 @@ import com.voxa.sip.ui.components.ContactItem
 import com.voxa.sip.ui.SipViewModel
 import com.voxa.sip.ui.screens.home.SearchBarRow
 import com.voxa.sip.ui.theme.LocalGlassMode
+import com.voxa.sip.ui.theme.VoxaAmber
 import kotlinx.coroutines.launch
 
 @Composable
@@ -274,88 +275,95 @@ fun ContactsScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.TopCenter
     ) {
-        SearchBarRow(
-            query = searchQuery,
-            onQueryChange = { vm.onSearchQueryChanged(it) },
-            placeholder = "Search contacts..."
-        )
-
-        Row(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .widthIn(max = 760.dp)
+                .fillMaxSize()
         ) {
-            FavoriteFilterTab(
-                label = "All",
-                selected = !favoritesOnly,
-                onClick = { favoritesOnly = false }
+            SearchBarRow(
+                query = searchQuery,
+                onQueryChange = { vm.onSearchQueryChanged(it) },
+                placeholder = "Search contacts..."
             )
-            FavoriteFilterTab(
-                label = "Favorites",
-                selected = favoritesOnly,
-                onClick = { favoritesOnly = true }
-            )
-        }
 
-        if (visibleEntries.isEmpty()) {
-            EmptyState(
-                message = if (searchQuery.isNotBlank()) "No contacts matching \"$searchQuery\""
-                else if (favoritesOnly) "No favorite contacts"
-                else "No contacts found",
-                icon = Icons.Default.Search
-            )
-        } else {
-            if (isWide) {
-                // Landscape / tablet: contacts list on the left, contact details on the right
-                Row(Modifier.fillMaxSize()) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        contactListPane(Modifier.widthIn(max = 480.dp))
-                    }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FavoriteFilterTab(
+                    label = "All",
+                    selected = !favoritesOnly,
+                    onClick = { favoritesOnly = false }
+                )
+                FavoriteFilterTab(
+                    label = "Favorites",
+                    selected = favoritesOnly,
+                    onClick = { favoritesOnly = true }
+                )
+            }
 
-                    VerticalDivider(
-                        thickness = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
+            if (visibleEntries.isEmpty()) {
+                EmptyState(
+                    message = if (searchQuery.isNotBlank()) "No contacts matching \"$searchQuery\""
+                    else if (favoritesOnly) "No favorite contacts"
+                    else "No contacts found",
+                    icon = Icons.Default.Search
+                )
+            } else {
+                if (isWide) {
+                    // Landscape / tablet: contacts list on the left, contact details on the right
+                    Row(Modifier.fillMaxSize()) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            contactListPane(Modifier.widthIn(max = 480.dp))
+                        }
 
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val sel = resolvedSelectedContact
-                        if (sel != null) {
-                            ContactDetailsPane(
-                                contact = sel,
-                                context = context,
-                                onCall = { vm.makeCall(it) },
-                                onToggleFavorite = { vm.toggleContactFavorite(it) }
-                            )
-                        } else {
-                            Text(
-                                text = "Select a contact to view details",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.outline,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(horizontal = 24.dp)
-                            )
+                        VerticalDivider(
+                            thickness = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val sel = resolvedSelectedContact
+                            if (sel != null) {
+                                ContactDetailsPane(
+                                    contact = sel,
+                                    context = context,
+                                    onCall = { vm.makeCall(it) },
+                                    onToggleFavorite = { vm.toggleContactFavorite(it) }
+                                )
+                            } else {
+                                Text(
+                                    text = "Select a contact to view details",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.outline,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(horizontal = 24.dp)
+                                )
+                            }
                         }
                     }
-                }
-            } else {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                    contactListPane(Modifier.fillMaxSize())
+                } else {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                        contactListPane(Modifier.fillMaxSize())
+                    }
                 }
             }
         }
@@ -427,7 +435,7 @@ private fun ContactDetailsPane(
                 Icon(
                     imageVector = if (contact.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
                     contentDescription = if (contact.isFavorite) "Remove favorite" else "Add favorite",
-                    tint = if (contact.isFavorite) Color(0xFFFFB300) else MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = if (contact.isFavorite) VoxaAmber else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
