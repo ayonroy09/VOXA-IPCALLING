@@ -130,6 +130,7 @@ object TelecomHelper {
         }
     }
 
+    @Synchronized
     fun registerPhoneAccount(
         context: Context,
         mode: CallIntegrationMode = currentMode,
@@ -160,20 +161,21 @@ object TelecomHelper {
         // Never unregister the account we are about to register: Telecom drops the account's
         // enabled state and the user's "default calling account" choice with it, so Google
         // Phone falls back to the SIM and labels the call with the carrier name. Only the
-        // handle belonging to a different mode is removed, and only when the mode changed.
+        // handle belonging to a different mode is removed when the mode changed OR when an
+        // inactive leftover from a prior app run still exists on cold start.
         val previousMode = lastRegisteredMode
+        val oppositeHandle = if (mode == CallIntegrationMode.SYSTEM_DIALER) {
+            getSelfManagedPhoneAccountHandle(context)
+        } else {
+            getSystemPhoneAccountHandle(context)
+        }
         val retirePrevious = PhoneAccountRegistrationPolicy.shouldRetirePreviousHandle(
             hasPreviousRegistration = previousMode != null,
             previousSameAsNew = previousMode == mode,
             newModeIsDisabled = mode == CallIntegrationMode.DISABLED
-        )
+        ) || (previousMode == null && runCatching { telecomManager.getPhoneAccount(oppositeHandle) }.getOrNull() != null)
         if (retirePrevious) {
-            val stale = if (mode == CallIntegrationMode.SYSTEM_DIALER) {
-                getSelfManagedPhoneAccountHandle(context)
-            } else {
-                getSystemPhoneAccountHandle(context)
-            }
-            try { telecomManager.unregisterPhoneAccount(stale) } catch (_: Throwable) {}
+            try { telecomManager.unregisterPhoneAccount(oppositeHandle) } catch (_: Throwable) {}
         }
         lastRegisteredMode = mode
 
@@ -194,7 +196,7 @@ object TelecomHelper {
                 .setSubscriptionAddress(accountAddressUri)
                 .addSupportedUriScheme(PhoneAccount.SCHEME_TEL)
                 .addSupportedUriScheme(PhoneAccount.SCHEME_SIP)
-                .setHighlightColor(Color.parseColor("#0B57D0"))
+                .setHighlightColor(Color.parseColor("#2F6B4F"))
                 .setExtras(extras)
 
             try {
@@ -231,7 +233,7 @@ object TelecomHelper {
                 .addSupportedUriScheme("voxa")
                 .addSupportedUriScheme(PhoneAccount.SCHEME_SIP)
                 .addSupportedUriScheme(PhoneAccount.SCHEME_TEL)
-                .setHighlightColor(Color.parseColor("#10B981"))
+                .setHighlightColor(Color.parseColor("#2F6B4F"))
                 .setExtras(extras)
 
             try {
@@ -309,6 +311,11 @@ object TelecomHelper {
 
         val telecomManager = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
         val useSystem = isSystemDialerActiveForCalls(context)
+        if (currentMode == CallIntegrationMode.SYSTEM_DIALER && !useSystem) {
+            // System Calling Account is unregistered or disabled in Google Phone settings;
+            // self-managed handle is not registered in this mode, so let caller place directly.
+            return false
+        }
         val handle = if (useSystem) getSystemPhoneAccountHandle(context) else getSelfManagedPhoneAccountHandle(context)
         val scheme = if (useSystem) PhoneAccount.SCHEME_TEL else "voxa"
         val cleanNumber = com.voxa.sip.ui.screens.cleanUri(number).ifBlank { number.removePrefix("sip:") }
@@ -333,12 +340,13 @@ object TelecomHelper {
             putBundle(TelecomManager.EXTRA_OUTGOING_CALL_EXTRAS, subExtras)
         }
 
+        val requiredPermission = if (useSystem) Manifest.permission.CALL_PHONE else Manifest.permission.MANAGE_OWN_CALLS
         return try {
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
+            if (ContextCompat.checkSelfPermission(context, requiredPermission) == PackageManager.PERMISSION_GRANTED) {
                 telecomManager.placeCall(uri, extras)
                 true
             } else {
-                android.util.Log.e(TAG, "CALL_PHONE permission not granted")
+                android.util.Log.e(TAG, "Missing $requiredPermission permission for Telecom placeCall")
                 false
             }
         } catch (e: Exception) {

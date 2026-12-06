@@ -23,12 +23,12 @@ object BalanceRepository {
 
     fun normalizeHost(domain: String): String {
         return domain.trim()
-            .removePrefix("sip:")
+            .lowercase()
             .removePrefix("sips:")
+            .removePrefix("sip:")
             .substringBefore(";")
             .substringBefore(":")
             .trim()
-            .lowercase()
     }
 
     /**
@@ -40,12 +40,10 @@ object BalanceRepository {
 
         val customUrl = account.balanceApiUrl.trim()
         if (customUrl.isNotBlank()) {
-            // Require HTTPS for custom balance APIs to prevent plaintext credential exposure
-            return if (customUrl.startsWith("https://", ignoreCase = true)) {
-                listOf(customUrl)
-            } else {
-                emptyList()
-            }
+            // Require valid HTTPS URL with a real host for custom balance APIs
+            val validHttps = customUrl.startsWith("https://", ignoreCase = true) &&
+                runCatching { URL(customUrl).host?.isNotBlank() == true }.getOrDefault(false)
+            return if (validHttps) listOf(customUrl) else emptyList()
         }
 
         val host = normalizeHost(account.domain)
@@ -88,9 +86,10 @@ object BalanceRepository {
             try {
                 conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
+                    instanceFollowRedirects = false
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("Accept", "application/json")
-                    setRequestProperty("User-Agent", "Voxa/2.0 (Android)")
+                    setRequestProperty("User-Agent", "Voxa/${com.voxa.sip.BuildConfig.VERSION_NAME} (Android)")
                     doOutput = true
                     connectTimeout = 10_000
                     readTimeout = 10_000
@@ -112,6 +111,7 @@ object BalanceRepository {
                         return@withContext parsed
                     }
                 } else {
+                    runCatching { conn.errorStream?.use { it.readBytes() } }
                     Log.w(TAG, "Balance endpoint $urlString returned HTTP $code")
                 }
             } catch (e: Exception) {
@@ -123,17 +123,23 @@ object BalanceRepository {
         null
     }
 
+    private fun JSONObject.nonNullString(key: String): String? {
+        if (isNull(key)) return null
+        val value = optString(key, "").trim()
+        return value.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+    }
+
     internal fun parseBalanceText(jsonBody: String): String? {
         return try {
             val json = JSONObject(jsonBody)
             val dataObj = json.optJSONObject("data")
             val clientObj = dataObj?.optJSONObject("client")
-            clientObj?.optString("balance_text")?.ifBlank { null }
-                ?: dataObj?.optString("balance_text")?.ifBlank { null }
-                ?: json.optString("balance_text")?.ifBlank { null }
-                ?: clientObj?.optString("balance")?.ifBlank { null }
-                ?: dataObj?.optString("balance")?.ifBlank { null }
-                ?: json.optString("balance")?.ifBlank { null }
+            clientObj?.nonNullString("balance_text")
+                ?: dataObj?.nonNullString("balance_text")
+                ?: json.nonNullString("balance_text")
+                ?: clientObj?.nonNullString("balance")
+                ?: dataObj?.nonNullString("balance")
+                ?: json.nonNullString("balance")
         } catch (_: Exception) {
             null
         }

@@ -8,8 +8,10 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
@@ -27,6 +29,8 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
@@ -160,10 +164,15 @@ fun IncomingCallScreen(vm: SipViewModel, session: CallSession) {
         }
 
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 240.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(80.dp))
+            Spacer(Modifier.height(48.dp))
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
@@ -246,7 +255,9 @@ fun IncomingCallScreen(vm: SipViewModel, session: CallSession) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 140.dp)
+                    .navigationBarsPadding()
+                    .padding(bottom = 96.dp)
+                    .semantics { contentDescription = "Swipe right to answer, swipe left to decline" }
             ) {
                 Box(
                     modifier = Modifier
@@ -352,10 +363,12 @@ fun IncomingCallScreen(vm: SipViewModel, session: CallSession) {
                                     offsetX < -40 -> Icons.Default.CallEnd
                                     else -> Icons.Default.Call
                                 },
-                                contentDescription = null,
-                                tint = if (isDarkOrObsidian) Color.White else when {
-                                    offsetX < -40 -> EndRed
-                                    else -> MaterialTheme.colorScheme.primary
+                                contentDescription = "Swipe right to answer, left to decline",
+                                tint = when {
+                                    offsetX < -40 -> Color.White
+                                    offsetX > 40 -> MaterialTheme.colorScheme.onPrimary
+                                    isDarkOrObsidian -> Color.White
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 },
                                 modifier = Modifier.size(36.dp)
                             )
@@ -411,7 +424,7 @@ fun IncomingCallScreen(vm: SipViewModel, session: CallSession) {
                             Icon(
                                 Icons.Default.Call,
                                 contentDescription = "Answer",
-                                tint = Color.White,
+                                tint = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(28.dp)
                             )
                         }

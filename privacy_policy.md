@@ -1,6 +1,6 @@
 # VOXA Privacy Policy
 
-**Last updated: November 2026 — applies to Voxa 4.4.0 and later**
+**Last updated: December 2026 — applies to Voxa 4.7.0 and later**
 
 ## Summary
 
@@ -12,6 +12,7 @@ Voxa itself does not collect, transmit or sell any personal information. There i
 
 - **SIP account credentials** (server, username, password, transport settings) are stored on-device and encrypted with Android's hardware-backed Keystore (AES-256-GCM).
 - **Call log** is stored in a local, private app database on your device and is capped at 500 entries. It is never uploaded anywhere.
+- **Call recordings** created manually or automatically are saved locally on your device inside private/user Recordings folders and only leave your device if you explicitly tap Share.
 - **Settings and preferences** are stored in private on-device storage.
 
 ## Permissions
@@ -57,4 +58,4 @@ SIP secrets are encrypted on-device using Android Keystore (AES-256-GCM). Encryp
 
 ## Changes to This Policy
 
-This policy was rewritten for Voxa 4.0 and applies to Voxa 4.4.0. If data practices change in a future version, the revised date above will reflect when the policy was last updated.
+This policy applies to Voxa 4.7.0 and later. If data practices change in a future version, the revised date above will reflect when the policy was last updated.

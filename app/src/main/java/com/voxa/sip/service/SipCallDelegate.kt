@@ -192,7 +192,6 @@ class SipCallDelegate(
                     "outgoing=${levels.outgoingLevel}) — sample $micSilentSamples",
                 true
             )
-            micSilentSamples++
             val decision = MicHealthPolicy.decide(
                 muted = live.isMuted,
                 callConfirmed = true,
@@ -253,7 +252,7 @@ class SipCallDelegate(
 
     private fun safeStatusCode(ci: org.pjsip.pjsua2.CallInfo): Int {
         return try {
-            ci.lastStatusCode ?: 0
+            ci.lastStatusCode
         } catch (e: Throwable) {
             0
         }
@@ -344,9 +343,14 @@ class SipCallDelegate(
     }
 
     private fun onCallStateLocked(prm: OnCallStateParam) {
-        val currentCallId = try { getId() } catch (e: Throwable) {
-            log("ONCALLSTATE ENTRY: getId() failed: ${e.message}", true)
-            _callSession.value = null
+        val currentCallId = try {
+            getId()
+        } catch (e: Throwable) {
+            val mappedId = callMap.entries.firstOrNull { it.value === this }?.key
+            log("ONCALLSTATE ENTRY: getId() failed (mappedId=$mappedId): ${e.message}", true)
+            if (mappedId != null) {
+                cleanupOnDisconnectLocked(mappedId, 0, e.message, sourceTag = "ONCALLSTATE(getIdFail)")
+            }
             return
         }
         @Suppress("DEPRECATION")
@@ -386,75 +390,7 @@ class SipCallDelegate(
                 val statusCode = safeStatusCode(ci)
                 val statusReason = ci.lastReason
                 log("ONCALLSTATE DISCONNECT BLOCK: callId=$currentCallId state=$newState code=$statusCode reason=$statusReason", false)
-                stopAudioWatchdog()
-                SipEngine.stopInAppCaptureFallbackStatic()
-                // Clear any DTMF digits still buffered for this call so they are not
-                // replayed into the next call.
-                SipAudioController.clearPendingDtmf()
-
-                // Preserve disconnect code/reason for SipService.observeCallState() to log & toast
-                if (statusCode > 0 || !statusReason.isNullOrBlank()) {
-                    SipEngine.pendingDisconnectInfo = Pair(if (statusCode > 0) statusCode else null, statusReason)
-                }
-
-                try {
-                    SipEngine.onCallDisconnected?.invoke(currentCallId)
-                } catch (e: Throwable) {
-                    log("onCallDisconnected callback failed: ${e.message}", true)
-                }
-
-                // Remove from active callMap immediately so peer-to-peer redials or
-                // hangup propagation never collide with a stale native entry; native
-                // delete() still waits 2s so 200 OK flushes over UDP/TCP/TLS.
-                callMap.remove(currentCallId)
-
-                // Stamp session DISCONNECTED immediately so UI dismisses.
-                // Do NOT remove from callMap or null _callSession here —
-                // let scheduleSessionNull handle cleanup after grace period.
-                // This ensures the native call object stays alive long enough
-                // for PJSIP to send 200 OK to remote BYE.
-                if (_callSession.value?.callId == currentCallId) {
-                    _callSession.value = _callSession.value?.copy(
-                        state = CallState.DISCONNECTED,
-                        disconnectCode = if (statusCode > 0) statusCode else null,
-                        disconnectReason = statusReason?.takeIf { it.isNotBlank() }
-                    )
-                    log("ONCALLSTATE DISCONNECT: session stamped DISCONNECTED for callId=$currentCallId, UI will dismiss", false)
-                }
-
-                // Keep session alive briefly so user hears busy tone/announcement before screen closes.
-                // Especially important for BUSY (486) and REQUEST TERMINATED (487).
-                scheduleSessionNull(currentCallId, statusCode)
-
-                CoroutineScope(Dispatchers.Main).launch {
-                    try {
-                        audioManager.mode = AudioManager.MODE_NORMAL
-                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                            audioManager.clearCommunicationDevice()
-                        } else {
-                            @Suppress("DEPRECATION")
-                            audioManager.isSpeakerphoneOn = false
-                        }
-                    } catch (e: Throwable) {
-                        log("Failed to reset audio manager: ${e.message}", true)
-                    }
-                }
-
-                try {
-                    synchronized(SipEngine.pjsipLock) {
-                        SipEngine.recorder?.delete()
-                        SipEngine.recorder = null
-                    }
-                } catch (e: Throwable) {
-                    log("Failed to delete recorder on disconnect: ${e.message}", true)
-                }
-
-                val disconnectCause = SipEngine.localHangupCauses.remove(currentCallId)
-                    ?: android.telecom.DisconnectCause.REMOTE
-                log("ONCALLSTATE DISCONNECT: callId=$currentCallId telecomCause=$disconnectCause (wasLocal=${disconnectCause != android.telecom.DisconnectCause.REMOTE})", false)
-                SipConnectionService.disconnectCall(currentCallId, disconnectCause)
-
-                scheduleNativeDelete(currentCallId)
+                cleanupOnDisconnectLocked(currentCallId, statusCode, statusReason, sourceTag = "ONCALLSTATE")
             } else {
                 log("ONCALLSTATE ELSE: callId=$currentCallId newState=$newState sessionBefore=${_callSession.value?.state}", false)
                 if (_callSession.value != null) {
@@ -592,12 +528,13 @@ class SipCallDelegate(
                     if (SipEngine.deviceCaptureKnownBroken) {
                         log("MIC: stale 'capture broken' verdict — ignoring until this call proves silence", false)
                     }
-                    // A recording armed during dialing starts now that the call is
-                    // received: promote pending state to active recording if recorder exists.
+                    // A recording armed during dialing starts only once the call is confirmed
+                    // so declined/unanswered attempts never leave ringback WAV files.
                     _callSession.value?.let { cur ->
                         if (cur.isRecordingPending) {
+                            val started = SipEngine.startPendingRecordingIfNeededLocked()
                             _callSession.value = cur.copy(
-                                isRecording = SipEngine.recorder != null,
+                                isRecording = started,
                                 isRecordingPending = false
                             )
                         }
@@ -633,13 +570,15 @@ class SipCallDelegate(
                                     log("MIC PROBE: levels unavailable for callId=$probeCallId", false)
                                     return@probeCallAudioLevels
                                 }
-                                if (levels.captureLevel > 0L) micProvenAlive = true
+                                if (levels.captureLevel >= MicHealthPolicy.CAPTURE_ALIVE_MIN || levels.outgoingLevel > 0L) {
+                                    micProvenAlive = true
+                                }
                                 log(
                                     "MIC PROBE: capture=${levels.captureLevel} " +
                                         "outgoing=${levels.outgoingLevel} " +
                                         "remote=${levels.remoteLevel} " +
                                         "device=${levels.captureDeviceName}(${levels.captureDevice})",
-                                    levels.captureLevel == 0L
+                                    levels.captureLevel < MicHealthPolicy.CAPTURE_ALIVE_MIN
                                 )
                             }
                         }, 2500)
@@ -689,47 +628,82 @@ class SipCallDelegate(
         }
     }
 
+    private fun cleanupOnDisconnectLocked(
+        callId: Int,
+        statusCode: Int,
+        statusReason: String?,
+        sourceTag: String
+    ) {
+        stopAudioWatchdog()
+        SipEngine.stopInAppCaptureFallbackStatic()
+        SipAudioController.clearPendingDtmf()
+
+        if (statusCode > 0 || !statusReason.isNullOrBlank()) {
+            SipEngine.pendingDisconnectInfo = Pair(if (statusCode > 0) statusCode else null, statusReason)
+        }
+
+        try {
+            SipEngine.onCallDisconnected?.invoke(callId)
+        } catch (e: Throwable) {
+            log("$sourceTag: onCallDisconnected callback failed: ${e.message}", true)
+        }
+
+        callMap.remove(callId)
+
+        if (_callSession.value?.callId == callId) {
+            _callSession.value = _callSession.value?.copy(
+                state = CallState.DISCONNECTED,
+                disconnectCode = if (statusCode > 0) statusCode else null,
+                disconnectReason = statusReason?.takeIf { it.isNotBlank() }
+            )
+            log("$sourceTag DISCONNECT: session stamped DISCONNECTED for callId=$callId, UI will dismiss", false)
+        }
+
+        scheduleSessionNull(callId, statusCode)
+
+        CoroutineScope(Dispatchers.Main).launch {
+            try {
+                audioManager.mode = AudioManager.MODE_NORMAL
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    audioManager.clearCommunicationDevice()
+                } else {
+                    @Suppress("DEPRECATION")
+                    audioManager.isSpeakerphoneOn = false
+                }
+            } catch (e: Throwable) {
+                log("$sourceTag: failed to reset audio manager: ${e.message}", true)
+            }
+        }
+
+        try {
+            SipEngine.stopRecordingLocked()
+        } catch (e: Throwable) {
+            log("$sourceTag: failed to stop recorder on disconnect: ${e.message}", true)
+        }
+
+        val disconnectCause = SipEngine.localHangupCauses.remove(callId)
+            ?: android.telecom.DisconnectCause.REMOTE
+        log("$sourceTag DISCONNECT: callId=$callId telecomCause=$disconnectCause (wasLocal=${disconnectCause != android.telecom.DisconnectCause.REMOTE})", false)
+        SipConnectionService.disconnectCall(callId, disconnectCause)
+
+        scheduleNativeDelete(callId)
+    }
+
     private fun onCallTsxStateLocked(prm: OnCallTsxStateParam) {
         try {
-            val currentCallId = try { getId() } catch (_: Throwable) { -1 }
+            val currentCallId = try { getId() } catch (_: Throwable) {
+                callMap.entries.firstOrNull { it.value === this }?.key ?: -1
+            }
             if (currentCallId != -1) {
                 val callInfo = try { info } catch (_: Throwable) { null }
                 if (callInfo == null || callInfo.state == pjsip_inv_state.PJSIP_INV_STATE_DISCONNECTED || callInfo.state == pjsip_inv_state.PJSIP_INV_STATE_NULL) {
                     val session = _callSession.value
-                    if (session != null && session.callId == currentCallId) {
+                    val isStillTracked = callMap.containsKey(currentCallId) || session?.callId == currentCallId
+                    if (isStillTracked) {
                         log("ONCALLTSXSTATE: Disconnect detected for callId=$currentCallId, executing cleanup", false)
-                        SipAudioController.clearPendingDtmf()
                         val statusCode = if (callInfo != null) safeStatusCode(callInfo) else 0
                         val statusReason = callInfo?.lastReason
-                        if (statusCode > 0 || !statusReason.isNullOrBlank()) {
-                            SipEngine.pendingDisconnectInfo = Pair(if (statusCode > 0) statusCode else null, statusReason)
-                        }
-                        try { SipEngine.onCallDisconnected?.invoke(currentCallId) } catch (_: Throwable) {}
-                        callMap.remove(currentCallId)
-                        // IMMEDIATELY stamp DISCONNECTED (same as onCallState) so the
-                        // remote call screen dismisses without waiting for the delayed null.
-                        if (session.callId == currentCallId) {
-                            _callSession.value = session.copy(
-                                state = CallState.DISCONNECTED,
-                                disconnectCode = if (statusCode > 0) statusCode else null,
-                                disconnectReason = statusReason?.takeIf { it.isNotBlank() }
-                            )
-                            log("ONCALLTSXSTATE: session stamped DISCONNECTED for callId=$currentCallId, UI will dismiss", false)
-                        }
-                        // Use the shared delayed-null so the busy tone delay is respected here
-                        // too, instead of closing the screen and cutting audio immediately.
-                        scheduleSessionNull(currentCallId, statusCode)
-                        // Check localHangupCauses first — if this was a local hangup (BYE/CANCEL sent by us),
-                        // use the locally recorded cause instead of always defaulting to REMOTE.
-                        val disconnectCause = SipEngine.localHangupCauses.remove(currentCallId)
-                            ?: android.telecom.DisconnectCause.REMOTE
-                        log("ONCALLTSXSTATE: callId=$currentCallId telecomCause=$disconnectCause (wasLocal=${disconnectCause != android.telecom.DisconnectCause.REMOTE})", false)
-                        SipConnectionService.disconnectCall(currentCallId, disconnectCause)
-                        // onCallState may have already handled the native delete; the
-                        // guarded scheduleNativeDelete makes this safe either way. When
-                        // this path is the ONLY disconnect signal (onCallState's info()
-                        // threw and deferred), this is what frees the native Call object.
-                        scheduleNativeDelete(currentCallId)
+                        cleanupOnDisconnectLocked(currentCallId, statusCode, statusReason, sourceTag = "ONCALLTSXSTATE")
                     }
                 }
             }
@@ -839,11 +813,8 @@ class SipCallDelegate(
                             captureMedia?.let { it.startTransmit(aud) }
                         }
 
-                        // Recording: both directions
-                        SipEngine.recorder?.let { recorder ->
-                            aud.startTransmit(recorder)
-                            captureMedia?.let { it.startTransmit(recorder) }
-                        }
+                        // Recording: both directions (taps liveCapturePort when fallback is active)
+                        SipEngine.connectRecorderToMediaLocked(aud, captureMedia)
                         
                         log("onCallMediaState: Audio path established for callId=$currentCallId (captureMedia=$captureMedia, playbackMedia=$playbackMedia)", false)
 

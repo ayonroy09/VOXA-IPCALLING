@@ -4,27 +4,18 @@ This document is the single source of context for anyone (human or AI) making
 changes to this codebase. Read it before editing. Paths are relative to the
 repo root unless stated otherwise.
 
-Last updated: 2026-11-25 (v4.0.0). This replaces the old v1.x guide; the app
-was fully rebranded (IPDial → VOXA), de-bloated (ads/Firebase removed) and
-rebuilt around Google Phone integration. See `HANDOFF.md` for session history
-and `AGENTS.md` for build commands and hard invariants.
+Last updated: 2026-12-06 (v4.7.0). This guide covers the Voxa codebase architecture across Kotlin, Jetpack Compose Soft Dial UI, Room v4, Android Telecom, and PJSIP 2.18.0. See `HANDOFF.md` for session history and `AGENTS.md` for build commands and hard invariants.
 
 ---
 
 ## 1. What this app is
 
-VOXA is a **SIP softphone** for Android, in Kotlin + Jetpack Compose
-(Material 3 Expressive). It registers SIP accounts and makes/receives VoIP
-calls over data/Wi-Fi using the bundled **PJSIP 2.5 / pjsua2** native stack.
+VOXA is a **SIP softphone** for Android, in Kotlin + Jetpack Compose (Material 3 Expressive, Soft Dial token layer). It registers SIP accounts and makes/receives VoIP calls over data/Wi-Fi using the bundled **PJSIP 2.18.0 / pjsua2** native stack (with OpenSSL 3.3.2, libopus, and WebRTC AEC).
 
 - Single module `app/`, namespace/applicationId `com.voxa.sip`.
-- `minSdk 26`, `targetSdk 35`, `compileSdk 36`. Version 4.0.1 (versionCode 401).
-- **Offline-first**: no backend server. All data lives on-device (DataStore +
-  Room); the app speaks SIP directly to the user's own SIP server.
-- **Google Phone integration is a headline feature**: calls (incoming and
-  outgoing) can be placed inside the system Phone app (Google Dialer) via a
-  Telecom `PhoneAccount`, with a fail-safe fallback to Voxa's own UI.
-- ~22.7k lines of Kotlin, 81 files, no web/API layer.
+- `minSdk 26`, `targetSdk 35`, `compileSdk 36`. Version 4.7.0 (versionCode 470).
+- **Offline-first**: no backend server. All data lives on-device (DataStore + Room v4); the app speaks SIP directly to the user's own SIP server.
+- **Direct Mode default + optional Google Phone integration**: Direct Mode is the reliable default; calls (incoming and outgoing) can optionally be placed inside the system Phone app (Google Dialer, experimental) via a Telecom `PhoneAccount`, with fail-safe fallback to Voxa's own UI.
 
 ### Big-picture architecture
 
@@ -80,8 +71,8 @@ causes `pj_mutex_unlock()` SIGABRT crashes. The mitigation:
 | Area | Choice |
 |---|---|
 | UI | Jetpack Compose (BOM, Material 3), Navigation Compose, `material-icons-extended` |
-| SIP | `app/libs/pjsua2-classes.jar` (SWIG bindings) + `app/src/main/jniLibs/arm64-v8a/libpjsua2.so` — custom pjproject 2.5 (arm64 only) |
-| Local storage | DataStore Preferences (accounts/settings) + Room v3 (`schemas/` exported, explicit `Migrations`, **never** `fallbackToDestructiveMigration`) |
+| SIP | `app/libs/pjsua2-classes.jar` (SWIG bindings) + `app/src/main/jniLibs/arm64-v8a/{libpjsua2.so,libc++_shared.so}` — PJSIP 2.18.0 (arm64-v8a; OpenSSL 3.3.2, libopus, WebRTC AEC) |
+| Local storage | DataStore Preferences (accounts/settings) + Room v4 (`schemas/` exported, explicit `Migrations`, **never** `fallbackToDestructiveMigration`) |
 | Serialization | Gson (import/export, balance API) |
 | Images | Coil (`io.coil-kt:coil-compose`) |
 | Build | AGP 9.1.1 + Kotlin 2.3.10 (Compose plugin) + KSP (Room); Gradle 9.9.1 |
@@ -101,7 +92,7 @@ app/src/main/java/com/voxa/sip/
 ├── MainActivity.kt          # single Activity; AppNavHost, CallOverlay, insets
 ├── VoxaApplication.kt       # Application; never startForegroundService here
 ├── data/
-│   ├── local/               # Room: AppDatabase (v3), DAOs, entities, Converters
+│   ├── local/               # Room: AppDatabase (v4), DAOs, entities, Converters, MigrationDdl
 │   ├── model/               # SipModels.kt (CallSession, settings enums), Contact
 │   └── repository/          # Account, Balance, CallLog, Contacts repositories
 ├── service/                 # all background/SIP/telecom components (see §4)
@@ -110,7 +101,7 @@ app/src/main/java/com/voxa/sip/
 │   ├── components/          # AppBars, FloatingPillNavBar, Dialogs,
 │   │                        # AppMenuBottomSheet, StatusIndicators, ContactAvatar
 │   ├── screens/             # one file per screen (+ home/, dialpad/, call/ subdirs)
-│   └── theme/               # VoxaTheme (M3 Expressive tokens), VoxaTypography
+│   └── theme/               # VoxaTokens (Soft Dial), VoxaTheme, VoxaTypography
 └── util/                    # CryptoHelper, TlsCaHelper, UpdateChecker, SipLogger…
 app/src/main/AndroidManifest.xml  # FGS types: dataSync|phoneCall|specialUse|microphone
 app/src/test/java/com/voxa/sip/   # JVM unit tests (pure-logic classes)
@@ -230,13 +221,15 @@ background mic capture — that was the one-way-audio P0 bug.
 ## 8. Tests & verification
 
 - JVM unit tests in `app/src/test/java/com/voxa/sip/`:
-  `VoxaPhase2Test`, `service/CallHangupResolverTest`,
-  `service/ForegroundServiceTypesTest`, `service/IncomingCallFallbackPolicyTest`,
-  `ui/screens/UtilsAndDialUriTest` — 22 tests, all pure logic (no Android
-  framework, no Robolectric).
+  `VoxaPhase2Test`, `RoutineAuditTest`, `service/CallHangupResolverTest`,
+  `service/CaptureSourcePolicyTest`, `service/ForegroundServiceTypesTest`,
+  `service/IncomingCallFallbackPolicyTest`, `service/MicHealthPolicyTest`,
+  `ui/screens/UtilsAndDialUriTest` — 59 tests across 8 suites, all pure JVM logic
+  (no Robolectric / device harness required).
 - Pattern: extract pure decision objects (`ForegroundServiceTypes`,
-  `IncomingCallFallbackPolicy`, `CallHangupResolver`) and test them on the JVM.
-- Definition of Done: `:app:testDebugUnitTest` AND `:app:assembleDebug` exit 0.
+  `IncomingCallFallbackPolicy`, `CallHangupResolver`, `EchoControl`,
+  `LivePcm`, `PcmRingBuffer`) and test them on the JVM.
+- Definition of Done: `:app:testDebugUnitTest`, `:app:assembleDebug`, AND `:app:lintDebug` exit 0.
 - UI verification is Compose + on-device (no web preview exists for this app).
 
 ---

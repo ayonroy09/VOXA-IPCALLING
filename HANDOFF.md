@@ -1,8 +1,31 @@
-# Voxa v4.6.1 — Agent Handoff Summary
+# Voxa v4.7.0 — Agent Handoff Summary
 
-**Last Verified Build:** see the release for v4.5.0 (`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease`)
-**Compiled APK:** `app/build/outputs/apk/release/app-release.apk` (`:app:assembleRelease`)
-**Package / Version:** `com.voxa.sip` — `versionCode 461`, `versionName "4.6.1"`
+**Last Verified Build:** `:app:testDebugUnitTest` (59/59 tests, 0 failures), `:app:assembleDebug`, `:app:lintDebug` — exit 0
+**Package / Version:** `com.voxa.sip` — `versionCode 470`, `versionName "4.7.0"`
+
+---
+
+## Session: Routine Audit, Engine/Telecom/Crypto Fixes & Soft Dial Polish → 4.7.0 (2026-12-06)
+
+Comprehensive audit across SIP/audio engine, Telecom/push/service lifecycle, data/security/utilities, and Soft Dial UI:
+
+- **SIP & Audio Engine (`SipEngine.kt`, `EchoControl.kt`, `SipCallDelegate.kt`, `SipAudioController.kt`):**
+  - Unified PJSIP account teardown into `removeAccountOnPjsipThread()` under `pjsipLock` across add/re-add/remove/reconnect (eliminated self-deletion race).
+  - Honored global EC/NS preferences (`EchoControl.resolveAudioProcessing`) alongside per-account flags (without ever calling `setEcOptions(0, 0)`), and capped SDP codec priorities cleanly in uint8 `0..255` (`EchoControl.resolveCodecPriority`).
+  - Fixed native vector cleanup (`codecs.delete()`, `devs.delete()`, `codecGetParam().delete()` in `finally`), aborted `repairCallAudio()` if call gone, serialized `probeDtmf()` under `pjsipLock`, added `engineGeneration` guard to prevent `init()`/`destroy()` races, and updated `handleIpChange()` to PJSIP 2.18 `IpChangeParam` (with fallback).
+  - Deferred WAV creation until `CONFIRMED` (`pendingRecordingPath`), routed call recording to tap `liveCapturePort` when in-app capture is active, moved `_callSession` recording flags strictly under `pjsipLock`, and synced Telecom hold state (`setOnHold()`/`setActive()`).
+  - Fixed `SipCallDelegate` double-incremented `micSilentSamples`, aligned 2.5s `MIC PROBE` check with `CAPTURE_ALIVE_MIN` (`>= 60`), and shared `cleanupOnDisconnectLocked()` across disconnect paths.
+- **Service, Telecom & Push (`SipService.kt`, `SipConnectionService.kt`, `TelecomHelper.kt`, `SipAudioRouter.kt`, `SipPushManager.kt`, `VoxaPushReceiver.kt`, `SipRingtonePlayer.kt`, `SipServiceNotification.kt`, `VoxaCallRedirectionService.kt`, `CallChooserActivity.kt`, `AndroidManifest.xml`, `file_paths.xml`):**
+  - Added `<files-path name="internal_recordings" path="VoxaRecordings/" />` in `file_paths.xml` and `<queries>` entries in `AndroidManifest.xml` for UnifiedPush discovery, `ACTION_DIAL`, and `smsto:` on API 30+.
+  - Added `TYPE_BLE_HEADSET` routing (API 31+) in `SipAudioRouter` and `SipViewModel`; guarded Telecom `VoxaCallRedirectionService` and `SipConnectionService` hold/failure/cold-start edges (`onCreateOutgoingConnectionFailed`, account map wait, clear `isSystemDialerManaged` on failure).
+  - Fixed `SipServiceNotification` DND gating for confirmed calls and unique pending-intent requestCodes; fixed `SipService` removed-account retry suppression, duplicate system-dialer missed call suppression, `onTimeout()`, Doze heartbeat stop when 0 accounts enabled, and initial `onAvailable` churn.
+  - Added `ringtoneSessionId` race guard, system `interruptionFilter` DND check, and `destroy()` in `SipRingtonePlayer`.
+- **Data, Crypto & Utils (`AccountRepository.kt`, `BalanceRepository.kt`, `ContactsRepository.kt`, `CryptoHelper.kt`, `DeviceUtil.kt`, `SipLogger.kt`):**
+  - Made DataStore mutations atomic, deduplicated decrypted secrets post-decryption, cleared ringtone/DND/vibrate/photo settings in `resetSettings()`.
+  - Fixed `DeviceUtil` `"nox"` false-matching Samsung `"knox"` (`matchesEmulatorMarkers`); made `SipLogger` thread-safe (`DateTimeFormatter` + `_logs.update`); synchronized KeyStore creation and validated KDF/salt/IV/tag bounds in `CryptoHelper`; hardened `BalanceRepository` (`lowercase()` before prefix removal, `URL.host`, no redirects); separated exact vs 6-digit suffix phone lookups and removed init `runBlocking` in `ContactsRepository`.
+- **ViewModel, Theme & Soft Dial UI (`SipViewModel.kt`, `MainActivity.kt`, `VoxaTheme.kt`, `CallScreen.kt`, `CallControls.kt`, `DialpadScreen.kt`, `DialpadKeypad.kt`, `LineCard.kt`, `IncomingCallScreen.kt`, `ThemeSettingsScreen.kt`, `FeaturesScreen.kt`, `AboutScreen.kt`, `PrivacyPolicyScreen.kt`, etc.):**
+  - Added **Hold / Resume** control (`CallControls` + amber Hold indicator), preserved elapsed call timer across rotation using `startedAtMs`, added tabular numerals (`tnum`), fixed `ObsidianColors.onPrimary`, removed `key(themeMode, clampedFont)` navigation state destruction, upgraded `ThemeSettingsScreen` miniature preview to reflect Soft Dial cards & dock, wired real `SipEngine.probeDtmf('1')`, implemented `resetSettings(context)`, and removed legacy hardcoded Material/Tailwind colors and stale `4.4`/`4.6.1` strings.
+- **Tests (`RoutineAuditTest.kt`):** Added 5 JVM unit tests covering `EchoControl`, `DeviceUtil.matchesEmulatorMarkers`, `BalanceRepository`, `SipLogger`, and `UpdateChecker` (**59/59 total passing**).
 
 ---
 

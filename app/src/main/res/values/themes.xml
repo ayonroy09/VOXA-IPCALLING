@@ -3,7 +3,7 @@
     <style name="Theme.Voxa" parent="android:Theme.Material.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowBackground">#090C10</item>
+        <item name="android:windowBackground">#14130F</item>
     </style>
 
     <style name="Theme.Voxa.Translucent" parent="android:Theme.Material.NoActionBar">

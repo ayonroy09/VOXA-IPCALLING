@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material3.Icon
@@ -43,7 +44,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +55,7 @@ import com.voxa.sip.ui.theme.VoxaAmber
 import com.voxa.sip.data.model.CallIntegrationMode
 import com.voxa.sip.data.model.SrtpMode
 import com.voxa.sip.data.model.Transport
+import com.voxa.sip.ui.theme.VoxaCoral
 import com.voxa.sip.ui.theme.VoxaEmerald
 import com.voxa.sip.ui.theme.VoxaTeal
 
@@ -86,9 +87,18 @@ fun FeaturesScreen(
 
     val features = listOf(
         FeatureGuideItem(
+            title = "Hold Controls, Bluetooth LE & Engine Polish",
+            badge = "New in 4.7.0",
+            description = "Place active calls on hold right from the call screen, route audio seamlessly to Bluetooth LE headsets, and rely on hardened SIP reconnection, echo control, and UnifiedPush discovery.",
+            icon = Icons.Default.PauseCircle,
+            accent = VoxaEmerald,
+            actionLabel = "Open All Settings",
+            targetRoute = NavDest.Settings.route
+        ),
+        FeatureGuideItem(
             title = "Calls show as Voxa again",
-            badge = "New in 4.6.1",
-            description = "Voxa no longer unregisters its calling account every time it starts, so your Phone app keeps the account you picked instead of falling back to the SIM and showing your carrier's name. Lock-screen call alerts now say plainly when Android has switched them off.",
+            badge = "Since 4.6.1",
+            description = "Voxa keeps its Telecom calling account registered across restarts, so your Phone app retains Voxa instead of falling back to the SIM carrier name. Lock-screen call alerts state plainly when Android has revoked full-screen access.",
             icon = Icons.Default.PhoneInTalk,
             accent = VoxaEmerald,
             actionLabel = "Open Integration",
@@ -96,8 +106,8 @@ fun FeaturesScreen(
         ),
         FeatureGuideItem(
             title = "The Soft Dial Interface",
-            badge = "New in 4.5.0",
-            description = "A calmer redesign: warm paper instead of screen-white, one forest accent for anything live, and a raised soft-key shape on the keypad, the call button and the navigation dock. Your line and its status now sit at the top of Recents with one obvious way to call.",
+            badge = "Design System",
+            description = "A calm design system: warm paper instead of screen-white, one forest accent for anything live, and raised 26 dp soft-key geometry on the keypad, call bar, line card, and navigation dock.",
             icon = Icons.Default.GridView,
             accent = VoxaEmerald,
             actionLabel = "Customize Look",
@@ -128,7 +138,7 @@ fun FeaturesScreen(
             badge = "Low Power",
             description = "Voxa lets your phone sleep deeply when you aren't on a call — no constant background battery drain. Choose between Max Battery Saver, Balanced, or Strongest Connection anytime.",
             icon = Icons.Default.BatterySaver,
-            accent = Color(0xFF22C55E),
+            accent = VoxaEmerald,
             actionLabel = "Open Power Settings",
             targetRoute = NavDest.Settings.route
         ),
@@ -146,7 +156,7 @@ fun FeaturesScreen(
             badge = "Built-In",
             description = "See your remaining balance right in the top bar for supported providers like AmarIP and WebVoice — tap the balance pill anytime to refresh.",
             icon = Icons.Default.AccountBalanceWallet,
-            accent = Color(0xFF38BDF8),
+            accent = VoxaTeal,
             actionLabel = "Add or Edit Accounts",
             targetRoute = NavDest.Accounts.route
         ),
@@ -155,7 +165,7 @@ fun FeaturesScreen(
             badge = "Audio",
             description = "Record any important call manually from the call screen or turn on automatic recording. All recordings stay saved privately on your device.",
             icon = Icons.Default.Mic,
-            accent = Color(0xFFF43F5E),
+            accent = VoxaCoral,
             actionLabel = "Open Recordings",
             targetRoute = NavDest.Recordings.route
         ),
@@ -164,7 +174,7 @@ fun FeaturesScreen(
             badge = "Safe Move",
             description = "Switching phones? Export your calling accounts into a password-locked backup file and restore them in seconds without typing passwords again.",
             icon = Icons.Default.CloudDone,
-            accent = Color(0xFFA855F7),
+            accent = VoxaEmerald,
             actionLabel = "Backup & Restore",
             targetRoute = NavDest.Accounts.route
         ),
@@ -173,7 +183,7 @@ fun FeaturesScreen(
             badge = "Personalize",
             description = "Switch between Grid, Rounded, and Rotary Ring keypads, plus Dark, Light, Obsidian Glass, Quartz Glass, and Dynamic Wallpaper themes.",
             icon = Icons.Default.Palette,
-            accent = Color(0xFFEC4899),
+            accent = MaterialTheme.colorScheme.primary,
             actionLabel = "Customize Look",
             targetRoute = NavDest.ThemeSettings.route
         ),
@@ -182,7 +192,7 @@ fun FeaturesScreen(
             badge = "Keypad",
             description = "Pick the keypad layout that feels fastest for your thumb — classic Grid, floating Rounded pills, or a circular Ring layout.",
             icon = Icons.Default.Dialpad,
-            accent = Color(0xFF6366F1),
+            accent = MaterialTheme.colorScheme.secondary,
             actionLabel = "Try Dialpad Styles",
             targetRoute = NavDest.DialpadStyle.route
         )
@@ -214,7 +224,7 @@ fun FeaturesScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "VOXA 4.6.1",
+                            text = "VOXA ${com.voxa.sip.BuildConfig.VERSION_NAME}",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

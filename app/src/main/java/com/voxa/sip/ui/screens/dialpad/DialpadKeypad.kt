@@ -47,7 +47,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.voxa.sip.data.model.KeypadDesign
-import com.voxa.sip.ui.theme.ForestGreen
 import com.voxa.sip.ui.theme.GlassMode
 import com.voxa.sip.ui.theme.LocalGlassMode
 import com.voxa.sip.ui.theme.VoxaMotion
@@ -164,11 +163,11 @@ fun DialpadKeypad(
                 )
             }
 
-            // Central green call button
+            // Central call button
             Surface(
                 onClick = { onCallClick?.invoke() },
                 shape = CircleShape,
-                color = ForestGreen,
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .align(Alignment.Center)
                     .size(centerSize)
@@ -178,7 +177,7 @@ fun DialpadKeypad(
                     Icon(
                         imageVector = Icons.Default.Call,
                         contentDescription = "Call",
-                        tint = Color.White,
+                        tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(centerSize * 0.42f)
                     )
                 }
@@ -293,7 +292,8 @@ fun DialKeyRounded(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = numeralSize,
                             lineHeight = numeralSize,
-                            letterSpacing = (-0.5).sp
+                            letterSpacing = (-0.5).sp,
+                            fontFeatureSettings = "tnum"
                         ),
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -352,7 +352,8 @@ fun RotaryKey(
                     text = digit,
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = if (keySize > 45.dp) 24.sp else 20.sp
+                        fontSize = if (keySize > 45.dp) 24.sp else 20.sp,
+                        fontFeatureSettings = "tnum"
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                     lineHeight = if (keySize > 45.dp) 24.sp else 20.sp
@@ -400,7 +401,8 @@ fun DialKey(
                 text = digit,
                 style = MaterialTheme.typography.headlineMedium.copy(
                     fontWeight = FontWeight.Normal,
-                    fontSize = if (height > 60.dp) 28.sp else 24.sp
+                    fontSize = if (height > 60.dp) 28.sp else 24.sp,
+                    fontFeatureSettings = "tnum"
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
             )

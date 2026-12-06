@@ -57,11 +57,11 @@ object SipAudioController {
                     SipEngine.callMap[session.callId]?.let { call ->
                         try {
                             val ci = call.info
-                            for (i in 0 until ci.media.size.toInt()) {
+                            for (i in 0 until ci.media.size) {
                                 val mi = ci.media.get(i)
                                 if (mi.type == pjmedia_type.PJMEDIA_TYPE_AUDIO &&
                                     mi.status == pjsua_call_media_status.PJSUA_CALL_MEDIA_ACTIVE) {
-                                    val aud = AudioMedia.typecastFromMedia(call.getMedia(mi.index.toLong()))
+                                    val aud = AudioMedia.typecastFromMedia(call.getMedia(mi.index))
                                     if (muted) {
                                         aud.adjustTxLevel(0f)
                                     } else {
@@ -97,11 +97,11 @@ object SipAudioController {
                     SipEngine.callMap[session.callId]?.let { call ->
                         try {
                             val ci = call.info
-                            for (i in 0 until ci.media.size.toInt()) {
+                            for (i in 0 until ci.media.size) {
                                 val mi = ci.media.get(i)
                                 if (mi.type == pjmedia_type.PJMEDIA_TYPE_AUDIO &&
                                     mi.status == pjsua_call_media_status.PJSUA_CALL_MEDIA_ACTIVE) {
-                                    val aud = AudioMedia.typecastFromMedia(call.getMedia(mi.index.toLong()))
+                                    val aud = AudioMedia.typecastFromMedia(call.getMedia(mi.index))
                                     aud.adjustRxLevel(level)
                                 }
                             }
@@ -116,12 +116,10 @@ object SipAudioController {
 
     fun startRecording(filePath: String) {
         SipEngine.startRecording(filePath)
-        SipEngine._callSession.value = SipEngine._callSession.value?.copy(isRecording = true, isRecordingPending = false)
     }
 
     fun stopRecording() {
         SipEngine.stopRecording()
-        SipEngine._callSession.value = SipEngine._callSession.value?.copy(isRecording = false, isRecordingPending = false)
     }
 
     /** Start recording as soon as the call becomes active, without interrupting dialing. */
@@ -191,7 +189,7 @@ object SipAudioController {
     private fun isCallMediaActive(call: Call): Boolean {
         return try {
             val ci = call.info
-            for (i in 0 until ci.media.size.toInt()) {
+            for (i in 0 until ci.media.size) {
                 val mi = ci.media.get(i)
                 if (mi.type == pjmedia_type.PJMEDIA_TYPE_AUDIO &&
                     mi.status == pjsua_call_media_status.PJSUA_CALL_MEDIA_ACTIVE) {
@@ -255,9 +253,11 @@ object SipAudioController {
                             if (onHold) {
                                 call.setHold(prm)
                                 SipEngine._callSession.value = session.copy(isOnHold = true)
+                                SipConnectionService.getConnection(session.callId)?.setOnHold()
                             } else {
                                 call.reinvite(prm)
                                 SipEngine._callSession.value = session.copy(isOnHold = false)
+                                SipConnectionService.getConnection(session.callId)?.setActive()
                                 SipEngine.forceAudioDevicesForCall()
                                 SipEngine.reconnectAudioPathForCall(session.callId)
                             }

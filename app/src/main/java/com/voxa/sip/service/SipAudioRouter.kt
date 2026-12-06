@@ -23,7 +23,11 @@ class SipAudioRouter(
     fun isBluetoothConnected(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            return devices.any { it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+            return devices.any {
+                it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        it.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)
+            }
         } else {
             @Suppress("DEPRECATION")
             return audioManager.isBluetoothScoAvailableOffCall
@@ -31,8 +35,8 @@ class SipAudioRouter(
     }
 
     fun routeAudioToDefault() {
-        requestAudioFocus()
         val session = SipEngine.callSession.value ?: return
+        requestAudioFocus()
         if (session.isSpeaker) {
             routeAudioToSpeaker(true)
         } else if (isBluetoothConnected()) {

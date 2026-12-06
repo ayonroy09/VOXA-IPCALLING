@@ -170,7 +170,7 @@ class MainActivity : ComponentActivity() {
         AppState.isForeground = true
         vm.onAppForeground()
         val session = vm.callSession.value
-        if (session != null && session.state != CallState.DISCONNECTED) {
+        if (session != null && session.state != CallState.DISCONNECTED && !session.isSystemDialerManaged) {
             applyLockScreenFlags()
             vm.setShowFullIncomingScreen(true)
             val nm = getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager

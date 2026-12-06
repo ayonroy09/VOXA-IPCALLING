@@ -120,6 +120,8 @@ class SipService : Service() {
     @Volatile private var lastSession: com.voxa.sip.data.model.CallSession? = null
     private var autoRecordedCallId = -1
     private var vibratedForCallId = -1
+    @Volatile private var lastForegroundType = -1
+    @Volatile private var hasSeenInitialNetworkCallback = false
     private val authFailedAccounts = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val retryAttempts = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private val retryJobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
@@ -306,6 +308,7 @@ class SipService : Service() {
         val initiallyConnected = isNetworkAvailable(connectivityManager)
         isConnected = initiallyConnected
         lastNetwork = if (initiallyConnected) initialNet else null
+        hasSeenInitialNetworkCallback = false
         if (!initiallyConnected) {
             scope.launch(Dispatchers.IO) {
                 repo.accounts.first().filter { it.isEnabled }.forEach {
@@ -318,12 +321,19 @@ class SipService : Service() {
             val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     Log.d("SipService", "onAvailable default network: $network")
-                    val isInitial = (lastNetwork == null)
+                    val isInitial = !hasSeenInitialNetworkCallback
+                    hasSeenInitialNetworkCallback = true
                     val wasOffline = !isConnected
-                    val networkChanged = (lastNetwork != network)
+                    val networkChanged = (lastNetwork != null && lastNetwork != network)
 
                     lastNetwork = network
                     isConnected = true
+
+                    // Skip startup churn when the initial ConnectivityManager callback fires
+                    // for the already-active network right after registerAccountsFromDataStore().
+                    if (isInitial && !wasOffline && !networkChanged && activeConfigs.isNotEmpty()) {
+                        return
+                    }
 
                     // Reset auth-failed set & retry backoff on network switch so accounts get a fresh chance
                     // on the new network connection (e.g. switching off captive WiFi)
@@ -337,35 +347,39 @@ class SipService : Service() {
                         val enabledAccounts = freshAccounts.filter { it.isEnabled }
                         if (enabledAccounts.isEmpty()) return@launch
 
-                        val hasUnregistered = enabledAccounts.any { it.regStatus != RegStatus.REGISTERED }
                         val hasMissingInEngine = enabledAccounts.any { !SipEngine.accountConfigs.containsKey(it.id) }
-                        val shouldReconnect = if (!isInitial) {
-                            networkChanged || wasOffline || hasUnregistered || hasMissingInEngine
-                        } else {
-                            hasUnregistered || hasMissingInEngine
+                        val hasErroredOrUnreg = enabledAccounts.any {
+                            it.regStatus != RegStatus.REGISTERED && it.regStatus != RegStatus.REGISTERING
                         }
+                        val shouldReconnect = networkChanged || wasOffline || hasMissingInEngine || hasErroredOrUnreg
 
                         if (shouldReconnect) {
                             wakeLockManager.acquireShortBurstWakeLock(8_000L, "network_switch")
-                            Log.d("SipService", "Default network active/changed (isInitial=$isInitial, wasOffline=$wasOffline, networkChanged=$networkChanged). Reconnecting...")
-                            enabledAccounts.forEach { account ->
-                                repo.updateRegStatus(account.id, RegStatus.REGISTERING, "Registering...")
-                            }
-
-                            val hasActiveCall = SipEngine.callSession.value != null &&
-                                SipEngine.callSession.value?.state != CallState.DISCONNECTED
-                            if (hasActiveCall) {
-                                Log.d("SipService", "Active call during network change — re-registering registration only, preserving call media")
-                                SipEngine.handleIpChange()
-                            } else {
-                                if (SipEngine.accountConfigs.isNotEmpty()) {
-                                    SipEngine.reconnectOnNetworkChange(network, applicationContext)
-                                }
+                            try {
+                                Log.d("SipService", "Default network active/changed (isInitial=$isInitial, wasOffline=$wasOffline, networkChanged=$networkChanged). Reconnecting...")
                                 enabledAccounts.forEach { account ->
-                                    if (!SipEngine.accountConfigs.containsKey(account.id)) {
-                                        activeConfigs[account.id] = account
-                                        SipEngine.addAccount(account)
+                                    repo.updateRegStatus(account.id, RegStatus.REGISTERING, "Registering...")
+                                }
+
+                                val hasActiveCall = SipEngine.callSession.value != null &&
+                                    SipEngine.callSession.value?.state != CallState.DISCONNECTED
+                                if (hasActiveCall) {
+                                    Log.d("SipService", "Active call during network change — re-registering & re-bridging call media")
+                                    SipEngine.handleIpChange()
+                                } else {
+                                    if (SipEngine.accountConfigs.isNotEmpty()) {
+                                        SipEngine.reconnectOnNetworkChange(network, applicationContext)
                                     }
+                                    enabledAccounts.forEach { account ->
+                                        if (!SipEngine.accountConfigs.containsKey(account.id)) {
+                                            activeConfigs[account.id] = account
+                                            SipEngine.addAccount(account)
+                                        }
+                                    }
+                                }
+                            } finally {
+                                if (SipEngine.callSession.value == null) {
+                                    wakeLockManager.releaseBurstWakeLock()
                                 }
                             }
                         }
@@ -374,6 +388,7 @@ class SipService : Service() {
 
                 override fun onLost(network: Network) {
                     Log.d("SipService", "onLost default network: $network")
+                    if (lastNetwork != null && network != lastNetwork) return
                     val stillConnected = isNetworkAvailable(connectivityManager)
                     if (!stillConnected) {
                         isConnected = false
@@ -402,20 +417,7 @@ class SipService : Service() {
         }
         val delayFg = intent?.getBooleanExtra("delayStartForeground", false) ?: false
 
-        if (delayFg) {
-            Log.d("SipService", "onStartCommand with delayStartForeground — deferring FGS promotion")
-            deferForegroundJob?.cancel()
-            deferForegroundJob = scope.launch {
-                while (true) {
-                    if (com.voxa.sip.AppState.isForeground) {
-                        Log.d("SipService", "App is now foreground, promoting to FGS")
-                        startServiceForeground()
-                        break
-                    }
-                    delay(500)
-                }
-            }
-        } else {
+        if (!delayFg && lastForegroundType == -1) {
             startServiceForeground()
         }
 
@@ -423,11 +425,17 @@ class SipService : Service() {
             ACTION_PREPARE_CALL_AUDIO -> prepareCallAudioPath()
             ACTION_ANSWER -> {
                 val callId = intent.getIntExtra("callId", -1)
+                if (callId >= 0 && !SipEngine.hasActiveCall(callId)) {
+                    cancelIncomingNotification(this)
+                    return START_STICKY
+                }
                 SipEngine.answerCall(callId)
-                audioRouter.routeAudioToEarpiece()
+                audioRouter.routeAudioToDefault()
                 cancelIncomingNotification(this)
                 val fullIntent = Intent(this, MainActivity::class.java).apply {
-                    this.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    this.action = "com.voxa.sip.ACTION_SHOW_CALL"
+                    this.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    putExtra("callId", callId)
                 }
                 try {
                     startActivity(fullIntent)
@@ -492,11 +500,13 @@ class SipService : Service() {
                             Log.d("SipService", "Dialing URI: $finalUri")
                             Log.d("SipService", "Test call codec: ${acc.codec}")
 
-                            withContext(Dispatchers.Main) {
+                            val ok = withContext(Dispatchers.IO) {
                                 SipEngine.makeCall(acc.id, finalUri)
+                            }
+                            withContext(Dispatchers.Main) {
                                 android.widget.Toast.makeText(
                                     applicationContext,
-                                    "Test call using ${acc.codec?.name ?: "default"}",
+                                    if (ok) "Test call using ${acc.codec?.name ?: "default"}" else "Test call failed",
                                     android.widget.Toast.LENGTH_SHORT
                                 ).show()
                             }
@@ -520,6 +530,18 @@ class SipService : Service() {
                 val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
                 val hasNet = isNetworkAvailable(cm)
                 isConnected = hasNet
+
+                // Remove deleted accounts from activeConfigs and PJSIP
+                val currentIds = accounts.map { it.id }.toSet()
+                val removedIds = activeConfigs.keys.toList().filter { it !in currentIds }
+                removedIds.forEach { removedId ->
+                    authFailedAccounts.remove(removedId)
+                    retryAttempts.remove(removedId)
+                    retryJobs.remove(removedId)?.cancel()
+                    activeConfigs.remove(removedId)
+                    SipEngine.removeAccount(removedId)
+                }
+
                 accounts.forEach { account ->
                     if (account.isEnabled) {
                         val active = activeConfigs[account.id]
@@ -554,16 +576,21 @@ class SipService : Service() {
                         }
                     } else {
                         authFailedAccounts.remove(account.id)
+                        retryAttempts.remove(account.id)
+                        retryJobs.remove(account.id)?.cancel()
                         if (activeConfigs.containsKey(account.id)) {
                             activeConfigs.remove(account.id)
                             SipEngine.removeAccount(account.id)
                         }
-                        if (account.regStatus != RegStatus.UNREGISTERED) {
-                            scope.launch {
-                                repo.updateRegStatus(account.id, RegStatus.UNREGISTERED, "Disabled")
-                            }
+                        scope.launch {
+                            repo.updateRegStatus(account.id, RegStatus.UNREGISTERED, "Disabled")
                         }
                     }
+                }
+                if (accounts.any { it.isEnabled }) {
+                    SipPushManager.scheduleKeepAliveAlarm(applicationContext, currentBatteryProfile)
+                } else {
+                    SipPushManager.cancelKeepAliveAlarm(applicationContext)
                 }
             }
         }
@@ -628,7 +655,7 @@ class SipService : Service() {
                     }
                     effectiveStatus == RegStatus.UNREGISTERED -> {
                         authFailedAccounts.remove(accountId)
-                        if (!hasNet) return@collect
+                        if (!hasNet || !activeConfigs.containsKey(accountId)) return@collect
                         scheduleExponentialRetry(accountId, statusCode, reason, isError = false)
                     }
                     effectiveStatus == RegStatus.ERROR -> {
@@ -737,7 +764,7 @@ class SipService : Service() {
                         scope.launch(Dispatchers.IO) {
                             com.voxa.sip.data.repository.CallLogRepository.getInstance(applicationContext).insert(entry)
                         }
-                        if (entry.missed) {
+                        if (entry.missed && !(sessionToLog.isSystemDialerManaged && TelecomHelper.syncSystemCallLog)) {
                             showMissedCallNotification(this@SipService, sessionToLog.remoteDisplayName, sessionToLog.remoteUri)
                         }
                     }
@@ -786,7 +813,10 @@ class SipService : Service() {
                                 cancelIncomingNotification(this@SipService)
                             }
                             wakeLockManager.acquireWakeLock()
-                            updateForegroundType(ForegroundServiceTypes.activeCallType(Build.VERSION.SDK_INT))
+                            val ringFgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                ForegroundServiceTypes.TYPE_PHONE_CALL
+                            } else 0
+                            updateForegroundType(ringFgsType)
                         } else {
                             applyActiveCallProgress(session, stateChanged, speakerChanged)
                         }
@@ -806,7 +836,11 @@ class SipService : Service() {
                             if (stateChanged || speakerChanged) {
                                 scope.launch {
                                     if (stateChanged) delay(300)
-                                    if (!session.isSystemDialerManaged) {
+                                    val liveNow = SipEngine.callSession.value
+                                    if (liveNow == null || liveNow.callId != session.callId || liveNow.state == CallState.DISCONNECTED) {
+                                        return@launch
+                                    }
+                                    if (!liveNow.isSystemDialerManaged) {
                                         audioRouter.routeAudioToDefault()
                                     }
                                     // Give the OS 150 ms to switch the physical audio
@@ -825,8 +859,10 @@ class SipService : Service() {
                             }
 
                             wakeLockManager.acquireWakeLock()
-                            if (proximityWakeLockEnabled) {
+                            if (proximityWakeLockEnabled && !session.isSystemDialerManaged && !session.isSpeaker) {
                                 wakeLockManager.acquireProximityWakeLock()
+                            } else {
+                                wakeLockManager.releaseProximityWakeLock()
                             }
                             lastWasConfirmed = true
                             if (callStartTime == 0L) {
@@ -846,7 +882,7 @@ class SipService : Service() {
                             applyActiveCallProgress(session, stateChanged, speakerChanged)
                         }
                         else -> {
-                            if (speakerChanged) {
+                            if (speakerChanged && !session.isSystemDialerManaged) {
                                 audioRouter.routeAudioToDefault()
                             }
                         }
@@ -869,8 +905,10 @@ class SipService : Service() {
             audioRouter.routeAudioToDefault()
         }
         wakeLockManager.acquireWakeLock()
-        if (proximityWakeLockEnabled) {
+        if (proximityWakeLockEnabled && !session.isSystemDialerManaged && !session.isSpeaker) {
             wakeLockManager.acquireProximityWakeLock()
+        } else {
+            wakeLockManager.releaseProximityWakeLock()
         }
         updateForegroundType(ForegroundServiceTypes.activeCallType(Build.VERSION.SDK_INT))
 
@@ -948,17 +986,19 @@ class SipService : Service() {
                     } else {
                         startForeground(NOTIF_ID_SERVICE, notification, initialType)
                     }
+                    lastForegroundType = initialType
                     Log.d("SipService", "Started FGS with type $initialType")
                 } catch (e: Exception) {
                     Log.w("SipService", "Failed to start FGS with type $initialType: ${e.message}")
-                    try {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                         startForeground(NOTIF_ID_SERVICE, notification)
-                    } catch (lastEx: Exception) {
-                        Log.e("SipService", "Absolute FGS failure", lastEx)
+                    } else {
+                        throw e
                     }
                 }
             } else {
                 startForeground(NOTIF_ID_SERVICE, notification)
+                lastForegroundType = 0
             }
         } catch (e: Throwable) {
             Log.e("SipService", "startServiceForeground failed", e)
@@ -975,6 +1015,7 @@ class SipService : Service() {
 
     private fun updateForegroundType(type: Int) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (lastForegroundType == type) return
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     androidx.core.app.ServiceCompat.startForeground(
@@ -986,6 +1027,7 @@ class SipService : Service() {
                 } else {
                     startForeground(NOTIF_ID_SERVICE, buildServiceNotification(this), type)
                 }
+                lastForegroundType = type
             } catch (e: Exception) {
                 Log.e("SipService", "Failed to update FGS type to $type", e)
             }
@@ -1043,6 +1085,7 @@ class SipService : Service() {
         wakeLockManager.acquireShortBurstWakeLock(burstMs, if (forceRefresh) "push_wake" else "doze_heartbeat")
         scope.launch(Dispatchers.IO) {
             var refreshedAny = false
+            var keepAliveCancelled = false
             try {
                 val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
                 val hasNet = isNetworkAvailable(cm)
@@ -1050,6 +1093,7 @@ class SipService : Service() {
                 val enabledAccounts = repo.accounts.first().filter { it.isEnabled }
                 if (enabledAccounts.isEmpty()) {
                     SipPushManager.cancelKeepAliveAlarm(applicationContext)
+                    keepAliveCancelled = true
                     return@launch
                 }
                 if (!hasNet) {
@@ -1074,9 +1118,9 @@ class SipService : Service() {
 
                 for (account in enabledAccounts) {
                     if (account.id in authFailedAccounts) continue
-                    val needsRefresh = forceRefresh ||
-                        (account.regStatus != RegStatus.REGISTERED && account.regStatus != RegStatus.REGISTERING)
-                    if (!needsRefresh) continue
+                    // Refresh even locally-cached REGISTERED accounts during Doze heartbeats so
+                    // carrier NAT pinholes stay open when PJSIP's timer was frozen in sleep.
+                    if (!forceRefresh && account.regStatus == RegStatus.REGISTERING) continue
 
                     refreshedAny = true
                     Log.d("SipService", "Heartbeat(force=$forceRefresh): refreshing account ${account.id}")
@@ -1092,13 +1136,20 @@ class SipService : Service() {
             } catch (e: Throwable) {
                 Log.w("SipService", "Heartbeat error: ${e.message}")
             } finally {
-                SipPushManager.scheduleKeepAliveAlarm(applicationContext, currentBatteryProfile)
+                if (!keepAliveCancelled) {
+                    SipPushManager.scheduleKeepAliveAlarm(applicationContext, currentBatteryProfile)
+                }
                 // Release burst wake lock immediately so CPU returns to deep sleep
                 if (SipEngine.callSession.value == null) {
                     wakeLockManager.releaseBurstWakeLock()
                 }
             }
         }
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w("SipService", "FGS timeout received (startId=$startId, type=$fgsType) — stopping service cleanly")
+        stopSelf()
     }
 
     override fun onDestroy() {
@@ -1111,7 +1162,7 @@ class SipService : Service() {
             networkCallback = null
         }
         if (::ringtonePlayer.isInitialized) {
-            ringtonePlayer.stopRingtone()
+            ringtonePlayer.destroy()
         }
         if (::wakeLockManager.isInitialized) {
             wakeLockManager.releaseWakeLock()

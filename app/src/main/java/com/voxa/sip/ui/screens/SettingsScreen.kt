@@ -466,8 +466,9 @@ fun SettingsScreen(
         )
     }
 
-    if (showUpdateDialog) {
-        val release = updateRelease ?: return
+    val releaseForDialog = updateRelease
+    if (showUpdateDialog && releaseForDialog != null) {
+        val release = releaseForDialog
         AlertDialog(
             onDismissRequest = { showUpdateDialog = false },
             icon = { Icon(Icons.Default.SystemUpdate, null) },

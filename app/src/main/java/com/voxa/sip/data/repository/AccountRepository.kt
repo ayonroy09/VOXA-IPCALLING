@@ -113,29 +113,35 @@ class AccountRepository(private val context: Context) {
     val savedLabels: Flow<List<String>> = context.dataStore.data.map { prefs ->
         val json = prefs[savedLabelsKey] ?: "[]"
         val type = object : TypeToken<List<String>>() {}.type
-        gson.fromJson(json, type) ?: emptyList()
+        runCatching { gson.fromJson<List<String>>(json, type) }.getOrNull().orEmpty()
     }
 
     val savedHosts: Flow<List<String>> = context.dataStore.data.map { prefs ->
         val json = prefs[savedHostsKey] ?: "[]"
         val type = object : TypeToken<List<String>>() {}.type
-        gson.fromJson(json, type) ?: emptyList()
+        runCatching { gson.fromJson<List<String>>(json, type) }.getOrNull().orEmpty()
     }
 
     suspend fun addSavedLabel(label: String) {
         if (label.isBlank()) return
-        val current = savedLabels.first().toMutableSet()
-        current.add(label)
         context.dataStore.edit { prefs ->
+            val type = object : TypeToken<List<String>>() {}.type
+            val current = runCatching {
+                gson.fromJson<List<String>>(prefs[savedLabelsKey] ?: "[]", type)
+            }.getOrNull().orEmpty().toMutableSet()
+            current.add(label)
             prefs[savedLabelsKey] = gson.toJson(current.toList())
         }
     }
 
     suspend fun addSavedHost(host: String) {
         if (host.isBlank()) return
-        val current = savedHosts.first().toMutableSet()
-        current.add(host)
         context.dataStore.edit { prefs ->
+            val type = object : TypeToken<List<String>>() {}.type
+            val current = runCatching {
+                gson.fromJson<List<String>>(prefs[savedHostsKey] ?: "[]", type)
+            }.getOrNull().orEmpty().toMutableSet()
+            current.add(host)
             prefs[savedHostsKey] = gson.toJson(current.toList())
         }
     }
@@ -231,7 +237,9 @@ class AccountRepository(private val context: Context) {
 
     val turnServer: Flow<String> = context.dataStore.data.map { it[turnServerKey] ?: "" }.distinctUntilChanged()
     val turnUsername: Flow<String> = context.dataStore.data.map { it[turnUsernameKey] ?: "" }.distinctUntilChanged()
-    val turnPassword: Flow<String> = context.dataStore.data.map { it[turnPasswordKey] ?: "" }.distinctUntilChanged().map { CryptoHelper.decryptFromStorage(it) }
+    val turnPassword: Flow<String> = context.dataStore.data
+        .map { CryptoHelper.decryptFromStorage(it[turnPasswordKey] ?: "") }
+        .distinctUntilChanged()
     val turnTransport: Flow<TurnTransport> = context.dataStore.data.map { prefs ->
         try { TurnTransport.valueOf(prefs[turnTransportKey] ?: "UDP") } catch (_: Exception) { TurnTransport.UDP }
     }.distinctUntilChanged()
@@ -272,7 +280,9 @@ class AccountRepository(private val context: Context) {
     val pushEnabled: Flow<Boolean> = context.dataStore.data.map { it[pushEnabledKey] ?: false }.distinctUntilChanged()
     val pushProvider: Flow<String> = context.dataStore.data.map { it[pushProviderKey] ?: "fcm" }.distinctUntilChanged()
     val pushParam: Flow<String> = context.dataStore.data.map { it[pushParamKey] ?: "com.voxa.sip" }.distinctUntilChanged()
-    val pushToken: Flow<String> = context.dataStore.data.map { it[pushTokenKey] ?: "" }.distinctUntilChanged().map { CryptoHelper.decryptFromStorage(it) }
+    val pushToken: Flow<String> = context.dataStore.data
+        .map { CryptoHelper.decryptFromStorage(it[pushTokenKey] ?: "") }
+        .distinctUntilChanged()
 
     suspend fun getOrCreateDeviceId(): String {
         val current = context.dataStore.data.map { it[deviceIdKey] }.first()
@@ -354,6 +364,19 @@ class AccountRepository(private val context: Context) {
         prefs.remove(redirectionBehaviorKey)
         prefs.remove(redirectionPrefixesKey)
         prefs.remove(syncSystemCallLogKey)
+        prefs.remove(ringtoneKey)
+        prefs.remove(dndKey)
+        prefs.remove(vibrateKey)
+        prefs.remove(fullScreenContactPhotoKey)
+    }
+
+    private fun parseAccountsFromPrefs(json: String?): List<SipAccount> {
+        if (json.isNullOrBlank()) return emptyList()
+        val type = object : TypeToken<List<SipAccount>>() {}.type
+        return runCatching { gson.fromJson<List<SipAccount>>(json, type) }
+            .getOrNull()
+            .orEmpty()
+            .map { unsecureAccount(it) }
     }
 
     suspend fun saveAccounts(list: List<SipAccount>) {
@@ -365,25 +388,31 @@ class AccountRepository(private val context: Context) {
     }
 
     suspend fun saveAccount(account: SipAccount) {
-        val current = accounts.first().toMutableList()
-        val index = current.indexOfFirst { it.id == account.id }
-        if (index >= 0) {
-            current[index] = account
-        } else {
-            current.add(account)
+        context.dataStore.edit { prefs ->
+            val current = parseAccountsFromPrefs(prefs[accountsKey]).toMutableList()
+            val index = current.indexOfFirst { it.id == account.id }
+            if (index >= 0) {
+                current[index] = account
+            } else {
+                current.add(account)
+            }
+            prefs[accountsKey] = gson.toJson(current.map { secureAccount(it) })
         }
-        saveAccounts(current)
     }
 
     suspend fun deleteAccount(id: String) {
-        val current = accounts.first().filter { it.id != id }
+        context.dataStore.edit { prefs ->
+            val current = parseAccountsFromPrefs(prefs[accountsKey]).filter { it.id != id }
+            prefs[accountsKey] = gson.toJson(current.map { secureAccount(it) })
+        }
         _liveRegStatus.value = _liveRegStatus.value - id
-        saveAccounts(current)
     }
 
     suspend fun setDefault(id: String) {
-        val current = accounts.first().map { it.copy(isDefault = (it.id == id)) }
-        saveAccounts(current)
+        context.dataStore.edit { prefs ->
+            val current = parseAccountsFromPrefs(prefs[accountsKey]).map { it.copy(isDefault = (it.id == id)) }
+            prefs[accountsKey] = gson.toJson(current.map { secureAccount(it) })
+        }
     }
 
     suspend fun updateRegStatus(accountId: String, status: RegStatus, text: String = "") {
@@ -405,19 +434,21 @@ class AccountRepository(private val context: Context) {
     }
 
     /**
-     * Imports accounts from a passphrase-encrypted `.voxabackup` payload, merging by ID.
+     * Imports accounts from a passphrase-encrypted `.voxabackup` payload, merging atomically by ID.
      */
     suspend fun importEncryptedBackup(envelopeJson: String, passphrase: String): Int {
         val plainJson = CryptoHelper.decryptBackupPayload(envelopeJson, passphrase)
         val type = object : TypeToken<List<SipAccount>>() {}.type
-        val imported: List<SipAccount> = gson.fromJson(plainJson, type) ?: emptyList()
+        val imported = gson.fromJson<List<SipAccount>>(plainJson, type).orEmpty()
         if (imported.isEmpty()) return 0
 
-        val merged = accounts.first().associateBy { it.id }.toMutableMap()
-        for (acc in imported) {
-            merged[acc.id] = acc.copy(regStatus = RegStatus.UNREGISTERED, regStatusText = "")
+        context.dataStore.edit { prefs ->
+            val merged = parseAccountsFromPrefs(prefs[accountsKey]).associateBy { it.id }.toMutableMap()
+            for (acc in imported) {
+                merged[acc.id] = acc.copy(regStatus = RegStatus.UNREGISTERED, regStatusText = "")
+            }
+            prefs[accountsKey] = gson.toJson(merged.values.map { secureAccount(it) })
         }
-        saveAccounts(merged.values.toList())
         return imported.size
     }
 

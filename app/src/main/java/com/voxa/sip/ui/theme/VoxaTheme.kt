@@ -11,7 +11,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.runtime.key
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -134,7 +133,7 @@ private val QuartzColors = lightColorScheme(
 // Obsidian: Dark Glass
 private val ObsidianColors = darkColorScheme(
     primary            = VoxaSignal.jadeDark,
-    onPrimary          = VoxaSignal.onJadeContainer,
+    onPrimary          = Color(0xFF04251A),
     primaryContainer   = VoxaSignal.jadeContainerDark,
     onPrimaryContainer = VoxaSignal.onJadeContainerDark,
     secondary          = VoxaSignal.emeraldDark,
@@ -197,33 +196,33 @@ fun themePreviewForMode(mode: ThemeMode): ThemeSchemePreview = when (mode) {
     )
     ThemeMode.Dynamic -> ThemeSchemePreview(
         label = "Dynamic",
-        background = Color(0xFFDCE8F8),
-        surface = Color(0xFFEEF4FF),
-        primary = Color(0xFF3366CC),
-        onSurface = Color(0xFF1A2240),
+        background = Color(0xFFEAF0EB),
+        surface = Color(0xFFF6FAF7),
+        primary = Color(0xFF285F47),
+        onSurface = Color(0xFF171E19),
         onPrimary = Color.White,
-        secondary = Color(0xFFB8D4F0),
-        accent = Color(0xFFC8D8F0)
+        secondary = Color(0xFFCDE2D4),
+        accent = Color(0xFFDCE6DF)
     )
     ThemeMode.Obsidian -> ThemeSchemePreview(
         label = "Obsidian",
-        background = Color(0xFF070B10),
-        surface = Color(0xFF11161D),
+        background = VoxaSignal.night,
+        surface = VoxaSignal.nightSurface,
         primary = ObsidianColors.primary,
-        onSurface = Color.White,
-        onPrimary = Color(0xFF002028),
-        secondary = Color(0xFF0E3A47),
-        accent = Color(0xFF1D2632)
+        onSurface = VoxaSignal.chalk,
+        onPrimary = ObsidianColors.onPrimary,
+        secondary = VoxaSignal.jadeContainerDark,
+        accent = VoxaSignal.nightMid
     )
     ThemeMode.Quartz -> ThemeSchemePreview(
         label = "Quartz",
-        background = Color(0xFFF2F5F9),
-        surface = Color(0xFFFFFFFF),
+        background = VoxaSignal.paper,
+        surface = VoxaSignal.paperSurface,
         primary = QuartzColors.primary,
-        onSurface = Color.Black,
+        onSurface = VoxaSignal.ink,
         onPrimary = Color.White,
-        secondary = Color(0xFFCFFAFE),
-        accent = Color(0xFFE5EAF0)
+        secondary = VoxaSignal.jadeContainer,
+        accent = VoxaSignal.paperMid
     )
 }
 
@@ -270,7 +269,7 @@ fun Modifier.glass(
     if (mode == GlassMode.None) return this
 
     val borderColor = if (mode == GlassMode.Quartz) Color.Black.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.22f)
-    val bgColor = if (mode == GlassMode.Quartz) Color.White.copy(alpha = alpha) else Color(0xFF11161D).copy(alpha = alpha)
+    val bgColor = if (mode == GlassMode.Quartz) Color.White.copy(alpha = alpha) else VoxaSignal.nightSurface.copy(alpha = alpha)
 
     return this
         .clip(shape)
@@ -321,16 +320,14 @@ fun VoxaTheme(
         LocalGlassMode provides glassMode,
         LocalGlassAlpha provides 0.72f
     ) {
-        key(themeMode, clampedFont) {
-            MaterialTheme(
-                colorScheme = colorScheme,
-                typography = scaledTypography,
-                shapes = VoxaShapes
-            ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    GlassBackground(mode = glassMode)
-                    content()
-                }
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = scaledTypography,
+            shapes = VoxaShapes
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                GlassBackground(mode = glassMode)
+                content()
             }
         }
     }

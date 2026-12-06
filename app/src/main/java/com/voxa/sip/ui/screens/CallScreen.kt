@@ -66,6 +66,7 @@ import com.voxa.sip.ui.screens.call.InCallDialpad
 import com.voxa.sip.ui.screens.call.PulsingStateLabel
 import com.voxa.sip.ui.screens.call.formatDuration
 import com.voxa.sip.ui.theme.EndRed
+import com.voxa.sip.ui.theme.VoxaAmber
 import com.voxa.sip.ui.theme.VoxaRadius
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -137,7 +138,13 @@ fun CallScreen(vm: SipViewModel, session: CallSession) {
 
     var showDialpad by remember { mutableStateOf(false) }
     var showSecuritySheet by remember { mutableStateOf(false) }
-    var elapsedSeconds by remember(activeSession.callId) { mutableLongStateOf(0L) }
+    var elapsedSeconds by remember(activeSession.callId) {
+        mutableLongStateOf(
+            if (activeSession.state == CallState.CONFIRMED && activeSession.startedAtMs > 0L) {
+                ((System.currentTimeMillis() - activeSession.startedAtMs) / 1000L).coerceAtLeast(0L)
+            } else 0L
+        )
+    }
 
     val isActive = activeSession.state == CallState.CONFIRMED
 
@@ -155,16 +162,20 @@ fun CallScreen(vm: SipViewModel, session: CallSession) {
     val subtitleColor = if (showFullScreenPhoto) Color.White.copy(alpha = 0.82f) else MaterialTheme.colorScheme.onSurfaceVariant
 
     // Call timer — ticks every second while the live session is CONFIRMED.
-    // Keyed on callId so elapsedSeconds resets to 0 for each new call.
+    // Preserves elapsed seconds across orientation changes using startedAtMs.
     LaunchedEffect(activeSession.callId) {
-        // Wait for the call to become active before ticking
         while (liveCallSession?.state != CallState.CONFIRMED) {
             delay(200)
             if (liveCallSession == null) return@LaunchedEffect
         }
         while (liveCallSession?.state == CallState.CONFIRMED) {
+            val started = liveCallSession?.startedAtMs ?: 0L
+            if (started > 0L) {
+                elapsedSeconds = ((System.currentTimeMillis() - started) / 1000L).coerceAtLeast(0L)
+            } else {
+                elapsedSeconds++
+            }
             delay(1000)
-            elapsedSeconds++
         }
     }
 
@@ -266,6 +277,7 @@ fun CallScreen(vm: SipViewModel, session: CallSession) {
                                 onKeypad = { showDialpad = true },
                                 onMute = { vm.toggleMute() },
                                 onSpeaker = { vm.cycleAudioDevice() },
+                                onHold = { vm.toggleHold() },
                                 onRecord = { vm.toggleRecording() },
                                 audioDeviceMode = audioDeviceMode,
                                 photoMode = showFullScreenPhoto
@@ -335,6 +347,7 @@ fun CallScreen(vm: SipViewModel, session: CallSession) {
                         onKeypad = { showDialpad = true },
                         onMute = { vm.toggleMute() },
                         onSpeaker = { vm.cycleAudioDevice() },
+                        onHold = { vm.toggleHold() },
                         onRecord = { vm.toggleRecording() },
                         audioDeviceMode = audioDeviceMode,
                         photoMode = showFullScreenPhoto
@@ -352,7 +365,7 @@ fun CallScreen(vm: SipViewModel, session: CallSession) {
                     .padding(bottom = 24.dp)
                     .width(160.dp)
                     .height(56.dp)
-                    .clip(RoundedCornerShape(28.dp))
+                    .clip(RoundedCornerShape(VoxaRadius.key))
                     .background(EndRed)
                     .clickableNoRipple {
                         if (isEndingCall) vm.forceEndCall() else vm.hangup()
@@ -501,14 +514,15 @@ private fun CallHeader(
                     formatDuration(elapsedSeconds),
                     style = (if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium).copy(
                         fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum",
                         shadow = textShadow
                     ),
                     color = textColor
                 )
                 Text(
-                    "Connected  •  $routeLabel",
+                    if (session.isOnHold) "On Hold  •  $routeLabel" else "Connected  •  $routeLabel",
                     style = MaterialTheme.typography.labelMedium.copy(shadow = textShadow),
-                    color = subtitleColor
+                    color = if (session.isOnHold) VoxaAmber else subtitleColor
                 )
             } else {
                 PulsingStateLabel(
