@@ -77,23 +77,27 @@ class SipAudioRouter(
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val current = audioManager.communicationDevice
-            if (forceReroute && current != null) {
+            if (forceReroute && current != null && !session.isSystemDialerManaged) {
                 // Re-selecting the device makes the framework rebuild the communication
                 // session, which is what hands the input back after the telephony HAL
-                // held it. Without it, a device that is already "selected" keeps the
-                // old, muted capture path.
+                // held it. Preserve Telecom's active route when Google Phone owns the call.
                 audioManager.clearCommunicationDevice()
                 audioManager.setCommunicationDevice(current)
                 changed = true
-            } else if (current == null) {
-                val wantedType = if (session.isSpeaker) {
-                    android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-                } else {
-                    android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+            } else if (current == null && !session.isSystemDialerManaged) {
+                val available = audioManager.availableCommunicationDevices
+                val btDevice = if (isBluetoothConnected()) {
+                    available.find { it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+                        ?: available.find { it.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET }
+                } else null
+                val device = btDevice ?: run {
+                    val wantedType = if (session.isSpeaker) {
+                        android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                    } else {
+                        android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                    }
+                    available.find { it.type == wantedType } ?: available.firstOrNull()
                 }
-                val device = audioManager.availableCommunicationDevices
-                    .find { it.type == wantedType }
-                    ?: audioManager.availableCommunicationDevices.firstOrNull()
                 device?.let {
                     audioManager.setCommunicationDevice(it)
                     changed = true
@@ -191,15 +195,20 @@ class SipAudioRouter(
         audioManager.isSpeakerphoneOn = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val devices = audioManager.availableCommunicationDevices
-            // Only SCO supports full-duplex (microphone + speaker) for VoIP.
+            // Only SCO and BLE Headset support full-duplex (microphone + speaker) for VoIP.
             // A2DP is a music-only profile with no mic path; selecting it here
             // would silence the caller's microphone entirely.
             val btDevice = devices.find { it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+                ?: devices.find { it.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET }
             if (btDevice != null) {
                 val res = audioManager.setCommunicationDevice(btDevice)
-                Log.d(TAG, "setCommunicationDevice Bluetooth SCO: $res")
+                Log.d(TAG, "setCommunicationDevice Bluetooth (${btDevice.type}): $res")
             } else {
-                Log.e(TAG, "Bluetooth SCO device not found in available devices")
+                Log.w(TAG, "No bidirectional Bluetooth device in available communication devices — falling back to earpiece")
+                val earpieceDevice = devices.find { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
+                if (earpieceDevice != null) {
+                    audioManager.setCommunicationDevice(earpieceDevice)
+                }
             }
         } else {
             @Suppress("DEPRECATION")

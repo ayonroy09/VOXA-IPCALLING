@@ -1004,19 +1004,19 @@ fun CallAudioQualityDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    "These processing levels apply to all SIP accounts.",
+                    "Android handles echo & noise cancellation automatically on most phones. Turn software filters on only if callers hear echo.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 AudioQualityToggleRow(
-                    title = "Noise Suppression",
-                    subtitle = "Reduces background sounds like traffic or wind",
+                    title = "Software Noise Suppression",
+                    subtitle = "Extra filter for background noise (off by default)",
                     checked = nsEnabled,
                     onCheckedChange = onNsChange
                 )
                 AudioQualityToggleRow(
-                    title = "Echo Cancellation",
-                    subtitle = "Stops you from hearing your own voice repeated",
+                    title = "Software Echo Cancellation",
+                    subtitle = "Extra software echo blocker (off by default — platform handles echo)",
                     checked = ecEnabled,
                     onCheckedChange = onEcChange
                 )
@@ -1028,7 +1028,7 @@ fun CallAudioQualityDialog(
                 )
                 if (nsEnabled || ecEnabled) {
                     Text(
-                        text = "Warning: noise suppression & echo cancellation can keep the microphone muted/silent on some devices. Turn them off if callers can't hear you.",
+                        text = "Warning: software noise suppression & echo cancellation can keep the microphone muted/silent on some devices. Leave them off if callers can't hear you.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(top = 4.dp)

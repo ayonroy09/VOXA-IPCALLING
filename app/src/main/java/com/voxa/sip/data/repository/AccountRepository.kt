@@ -85,8 +85,8 @@ class AccountRepository(private val context: Context) {
     private val autoRecordKey = booleanPreferencesKey("auto_record_enabled")
     private val globalNoiseCancellationKey = booleanPreferencesKey("global_noise_cancellation")
     private val proximityWakeLockKey = booleanPreferencesKey("proximity_wake_lock_enabled")
-    private val globalEcEnabledKey = booleanPreferencesKey("global_ec_enabled")
-    private val globalNsEnabledKey = booleanPreferencesKey("global_ns_enabled")
+    private val globalEcEnabledKey = booleanPreferencesKey("software_ec_enabled")
+    private val globalNsEnabledKey = booleanPreferencesKey("software_ns_enabled")
     private val globalAgcEnabledKey = booleanPreferencesKey("global_agc_enabled")
     private val fullScreenContactPhotoKey = booleanPreferencesKey("full_screen_contact_photo")
     private val savedLabelsKey = stringPreferencesKey("saved_labels")
@@ -231,9 +231,15 @@ class AccountRepository(private val context: Context) {
     val proximityWakeLockEnabled: Flow<Boolean> = context.dataStore.data.map { it[proximityWakeLockKey] ?: true }
     val batteryNoticeShown: Flow<Boolean> = context.dataStore.data.map { it[batteryNoticeShownKey] ?: false }
     val globalNoiseCancellation: Flow<Boolean> = context.dataStore.data.map { prefs -> prefs[globalNoiseCancellationKey] ?: true }
-    val globalEcEnabled: Flow<Boolean> = context.dataStore.data.map { prefs -> prefs[globalEcEnabledKey] ?: true }
-    val globalNsEnabled: Flow<Boolean> = context.dataStore.data.map { prefs -> prefs[globalNsEnabledKey] ?: true }
-    val globalAgcEnabled: Flow<Boolean> = context.dataStore.data.map { prefs -> prefs[globalAgcEnabledKey] ?: true }
+    val globalEcEnabled: Flow<Boolean> = context.dataStore.data
+        .map { prefs -> prefs[globalEcEnabledKey] ?: false }
+        .distinctUntilChanged()
+    val globalNsEnabled: Flow<Boolean> = context.dataStore.data
+        .map { prefs -> prefs[globalNsEnabledKey] ?: false }
+        .distinctUntilChanged()
+    val globalAgcEnabled: Flow<Boolean> = context.dataStore.data
+        .map { prefs -> prefs[globalAgcEnabledKey] ?: true }
+        .distinctUntilChanged()
 
     val turnServer: Flow<String> = context.dataStore.data.map { it[turnServerKey] ?: "" }.distinctUntilChanged()
     val turnUsername: Flow<String> = context.dataStore.data.map { it[turnUsernameKey] ?: "" }.distinctUntilChanged()

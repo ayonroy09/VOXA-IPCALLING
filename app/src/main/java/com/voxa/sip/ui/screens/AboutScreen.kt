@@ -107,11 +107,10 @@ fun AboutScreen(
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("What's new in $currentVersion", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
-                        "• Soft Dial visual polish: refined warm paper & night surfaces, tabular dialpad digits, hold controls, and theme previews\n" +
-                        "• One design-token layer now drives colour, spacing, radii, elevation and motion\n" +
-                        "• Hardened SIP engine lifecycle, recording capture, Telecom handoff, and Push wake-up reliability\n" +
-                        "• Status colours now stay readable in every theme (light, dark and both glass looks)\n" +
-                        "• Google Phone integration is optional under Settings",
+                        "• Fixed one-way audio in Google Phone / Telecom calls (kept microphone FGS active while ringing/answering & preserved system audio route)\n" +
+                        "• Fixed dropped calls during network refreshes & startup by protecting live call listeners and registrations\n" +
+                        "• Restored platform hardware echo & noise cancellation defaults so software EC/NS never silences microphones unexpectedly\n" +
+                        "• Soft Dial polish: Hold/Resume controls, tabular dialpad digits, theme previews, and Bluetooth LE headset fallback",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

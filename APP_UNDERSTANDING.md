@@ -4,7 +4,7 @@ This document is the single source of context for anyone (human or AI) making
 changes to this codebase. Read it before editing. Paths are relative to the
 repo root unless stated otherwise.
 
-Last updated: 2026-12-06 (v4.7.0). This guide covers the Voxa codebase architecture across Kotlin, Jetpack Compose Soft Dial UI, Room v4, Android Telecom, and PJSIP 2.18.0. See `HANDOFF.md` for session history and `AGENTS.md` for build commands and hard invariants.
+Last updated: 2026-12-07 (v4.7.1). This guide covers the Voxa codebase architecture across Kotlin, Jetpack Compose Soft Dial UI, Room v4, Android Telecom, and PJSIP 2.18.0. See `HANDOFF.md` for session history and `AGENTS.md` for build commands and hard invariants.
 
 ---
 
@@ -13,7 +13,7 @@ Last updated: 2026-12-06 (v4.7.0). This guide covers the Voxa codebase architect
 VOXA is a **SIP softphone** for Android, in Kotlin + Jetpack Compose (Material 3 Expressive, Soft Dial token layer). It registers SIP accounts and makes/receives VoIP calls over data/Wi-Fi using the bundled **PJSIP 2.18.0 / pjsua2** native stack (with OpenSSL 3.3.2, libopus, and WebRTC AEC).
 
 - Single module `app/`, namespace/applicationId `com.voxa.sip`.
-- `minSdk 26`, `targetSdk 35`, `compileSdk 36`. Version 4.7.0 (versionCode 470).
+- `minSdk 26`, `targetSdk 35`, `compileSdk 36`. Version 4.7.1 (versionCode 471).
 - **Offline-first**: no backend server. All data lives on-device (DataStore + Room v4); the app speaks SIP directly to the user's own SIP server.
 - **Direct Mode default + optional Google Phone integration**: Direct Mode is the reliable default; calls (incoming and outgoing) can optionally be placed inside the system Phone app (Google Dialer, experimental) via a Telecom `PhoneAccount`, with fail-safe fallback to Voxa's own UI.
 

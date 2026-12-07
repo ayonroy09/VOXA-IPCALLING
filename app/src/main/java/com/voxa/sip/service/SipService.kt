@@ -351,22 +351,33 @@ class SipService : Service() {
                         val hasErroredOrUnreg = enabledAccounts.any {
                             it.regStatus != RegStatus.REGISTERED && it.regStatus != RegStatus.REGISTERING
                         }
-                        val shouldReconnect = networkChanged || wasOffline || hasMissingInEngine || hasErroredOrUnreg
+                        val hasActiveCall = SipEngine.callSession.value != null &&
+                            SipEngine.callSession.value?.state != CallState.DISCONNECTED
 
-                        if (shouldReconnect) {
-                            wakeLockManager.acquireShortBurstWakeLock(8_000L, "network_switch")
-                            try {
-                                Log.d("SipService", "Default network active/changed (isInitial=$isInitial, wasOffline=$wasOffline, networkChanged=$networkChanged). Reconnecting...")
-                                enabledAccounts.forEach { account ->
-                                    repo.updateRegStatus(account.id, RegStatus.REGISTERING, "Registering...")
-                                }
+                        val action = NetworkReconnectPolicy.decideOnAvailable(
+                            isInitial = isInitial,
+                            wasOffline = wasOffline,
+                            networkChanged = networkChanged,
+                            hasMissingInEngine = hasMissingInEngine,
+                            hasErroredOrUnreg = hasErroredOrUnreg,
+                            hasActiveConfigs = activeConfigs.isNotEmpty(),
+                            hasActiveCall = hasActiveCall
+                        )
+                        if (action == NetworkReconnectPolicy.NetworkAvailableAction.IGNORE) {
+                            return@launch
+                        }
 
-                                val hasActiveCall = SipEngine.callSession.value != null &&
-                                    SipEngine.callSession.value?.state != CallState.DISCONNECTED
-                                if (hasActiveCall) {
-                                    Log.d("SipService", "Active call during network change — re-registering & re-bridging call media")
+                        wakeLockManager.acquireShortBurstWakeLock(8_000L, "network_switch")
+                        try {
+                            Log.d("SipService", "Default network action=$action (isInitial=$isInitial, wasOffline=$wasOffline, networkChanged=$networkChanged)")
+                            when (action) {
+                                NetworkReconnectPolicy.NetworkAvailableAction.REREGISTER_FOR_ACTIVE_CALL -> {
                                     SipEngine.handleIpChange()
-                                } else {
+                                }
+                                NetworkReconnectPolicy.NetworkAvailableAction.FULL_RECONNECT -> {
+                                    enabledAccounts.forEach { account ->
+                                        repo.updateRegStatus(account.id, RegStatus.REGISTERING, "Registering...")
+                                    }
                                     if (SipEngine.accountConfigs.isNotEmpty()) {
                                         SipEngine.reconnectOnNetworkChange(network, applicationContext)
                                     }
@@ -377,10 +388,26 @@ class SipService : Service() {
                                         }
                                     }
                                 }
-                            } finally {
-                                if (SipEngine.callSession.value == null) {
-                                    wakeLockManager.releaseBurstWakeLock()
+                                NetworkReconnectPolicy.NetworkAvailableAction.REFRESH_MISSING_OR_ERRORED_ACCOUNTS -> {
+                                    enabledAccounts.forEach { account ->
+                                        val isMissing = !SipEngine.accountConfigs.containsKey(account.id)
+                                        val isErrored = account.regStatus != RegStatus.REGISTERED &&
+                                            account.regStatus != RegStatus.REGISTERING
+                                        if (isMissing) {
+                                            repo.updateRegStatus(account.id, RegStatus.REGISTERING, "Registering...")
+                                            activeConfigs[account.id] = account
+                                            SipEngine.addAccount(account)
+                                        } else if (isErrored && !hasActiveCall) {
+                                            repo.updateRegStatus(account.id, RegStatus.REGISTERING, "Registering...")
+                                            SipEngine.reconnectAccount(account.id)
+                                        }
+                                    }
                                 }
+                                NetworkReconnectPolicy.NetworkAvailableAction.IGNORE -> {}
+                            }
+                        } finally {
+                            if (SipEngine.callSession.value == null) {
+                                wakeLockManager.releaseBurstWakeLock()
                             }
                         }
                     }
@@ -671,6 +698,16 @@ class SipService : Service() {
         // Sync Battery Profile + RFC 8599 Push settings into SipEngine & Doze heartbeat scheduler
         scope.launch {
             combine(
+                repo.globalEcEnabled,
+                repo.globalNsEnabled,
+                repo.globalAgcEnabled
+            ) { ec, ns, agc ->
+                SipEngine.applyGlobalAudioSettings(ec, ns, agc)
+            }.collect { }
+        }
+
+        scope.launch {
+            combine(
                 repo.batteryProfile,
                 repo.pushEnabled,
                 repo.pushProvider,
@@ -813,10 +850,7 @@ class SipService : Service() {
                                 cancelIncomingNotification(this@SipService)
                             }
                             wakeLockManager.acquireWakeLock()
-                            val ringFgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                ForegroundServiceTypes.TYPE_PHONE_CALL
-                            } else 0
-                            updateForegroundType(ringFgsType)
+                            updateForegroundType(ForegroundServiceTypes.activeCallType(Build.VERSION.SDK_INT))
                         } else {
                             applyActiveCallProgress(session, stateChanged, speakerChanged)
                         }
@@ -1116,22 +1150,28 @@ class SipService : Service() {
                     }
                 }
 
-                for (account in enabledAccounts) {
-                    if (account.id in authFailedAccounts) continue
-                    // Refresh even locally-cached REGISTERED accounts during Doze heartbeats so
-                    // carrier NAT pinholes stay open when PJSIP's timer was frozen in sleep.
-                    if (!forceRefresh && account.regStatus == RegStatus.REGISTERING) continue
+                val hasActiveCall = SipEngine.callSession.value != null &&
+                    SipEngine.callSession.value?.state != CallState.DISCONNECTED
+                if (!forceRefresh && hasActiveCall) {
+                    Log.d("SipService", "Heartbeat: active call in progress — skipping registration refresh")
+                } else {
+                    for (account in enabledAccounts) {
+                        if (account.id in authFailedAccounts) continue
+                        // Refresh even locally-cached REGISTERED accounts during Doze heartbeats so
+                        // carrier NAT pinholes stay open when PJSIP's timer was frozen in sleep.
+                        if (!forceRefresh && account.regStatus == RegStatus.REGISTERING) continue
 
-                    refreshedAny = true
-                    Log.d("SipService", "Heartbeat(force=$forceRefresh): refreshing account ${account.id}")
-                    if (SipEngine.accountConfigs.containsKey(account.id)) {
-                        SipEngine.reconnectAccount(account.id)
-                    } else {
-                        SipEngine.addAccount(account)
+                        refreshedAny = true
+                        Log.d("SipService", "Heartbeat(force=$forceRefresh): refreshing account ${account.id}")
+                        if (SipEngine.accountConfigs.containsKey(account.id)) {
+                            SipEngine.reconnectAccount(account.id)
+                        } else {
+                            SipEngine.addAccount(account)
+                        }
                     }
-                }
-                if (refreshedAny) {
-                    delay(2_500)
+                    if (refreshedAny) {
+                        delay(2_500)
+                    }
                 }
             } catch (e: Throwable) {
                 Log.w("SipService", "Heartbeat error: ${e.message}")
@@ -1153,6 +1193,8 @@ class SipService : Service() {
     }
 
     override fun onDestroy() {
+        lastForegroundType = -1
+        hasSeenInitialNetworkCallback = false
         SipPushManager.cancelKeepAliveAlarm(applicationContext)
         networkCallback?.let { cb ->
             try {

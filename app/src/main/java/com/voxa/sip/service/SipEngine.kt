@@ -212,33 +212,41 @@ object SipEngine {
     fun setDndActive(active: Boolean) { _dndActive = active }
     fun isDndActive(): Boolean = _dndActive
 
-    private var currentEcEnabled = true
-    private var currentNsEnabled = true
+    private var currentEcEnabled = false
+    private var currentNsEnabled = false
     private var currentAgcEnabled = true
 
     @Volatile
-    private var globalEcEnabled = true
+    private var globalEcEnabled = false
     @Volatile
-    private var globalNsEnabled = true
+    private var globalNsEnabled = false
     @Volatile
     private var globalAgcEnabled = true
 
     /**
-     * Global audio-processing preferences (Echo Cancellation, Noise Suppression,
-     * Auto Gain Control) chosen in Settings.
+     * Global audio-processing preferences (Software Echo Cancellation, Software Noise
+     * Suppression, Auto Gain Control) chosen in Settings.
      *
-     * Applied on the PJSIP sound device per active call via WebRTC EC/NS when opened
+     * Off by default so Android's platform HAL handles AEC/NS cleanly without stacking
+     * duplicate processing; applied when explicitly opted in globally or per account
      * (never calling `setEcOptions(0, 0)`, which disables platform hardware AEC).
      */
     fun applyGlobalAudioSettings(ec: Boolean, ns: Boolean, agc: Boolean) {
         globalEcEnabled = ec
         globalNsEnabled = ns
         globalAgcEnabled = agc
-        currentEcEnabled = ec
-        currentNsEnabled = ns
-        currentAgcEnabled = agc
-        log("Global audio settings: EC=$ec, NS=$ns, AGC=$agc")
-        if (endpoint != null && callMap.isNotEmpty() && ec) {
+        val activeAcc = _callSession.value?.accountId?.let { accountConfigs[it] }
+        val (resolvedEc, resolvedNs) = EchoControl.resolveAudioProcessing(
+            globalEcEnabled = ec,
+            globalNsEnabled = ns,
+            accountEcEnabled = activeAcc?.ecEnabled ?: false,
+            accountNsEnabled = activeAcc?.nsEnabled ?: false
+        )
+        currentEcEnabled = resolvedEc
+        currentNsEnabled = resolvedNs
+        currentAgcEnabled = agc || (activeAcc?.agcEnabled ?: false)
+        log("Global audio settings: EC=$ec, NS=$ns, AGC=$agc (resolved software EC=$resolvedEc, NS=$resolvedNs)")
+        if (endpoint != null && callMap.isNotEmpty() && resolvedEc) {
             runOnPjsipThread {
                 registerCurrentThreadEx()
                 synchronized(pjsipLock) {
@@ -256,11 +264,11 @@ object SipEngine {
     // into the app.
     // ------------------------------------------------------------------
     @Volatile
-    private var globalTurnServer: String? = null
+    private var globalTurnServer: String? = ""
     @Volatile
-    private var globalTurnUsername: String? = null
+    private var globalTurnUsername: String? = ""
     @Volatile
-    private var globalTurnPassword: String? = null
+    private var globalTurnPassword: String? = ""
     @Volatile
     private var globalTurnTransport: TurnTransport = TurnTransport.UDP
 
@@ -288,7 +296,7 @@ object SipEngine {
         if (!changed) return
         log("Power/Push settings updated: profile=$profile, rfc8599Push=${newParams.isNotBlank()}", false)
         val fresh = accountConfigs.values.toList()
-        if (fresh.isNotEmpty() && _callSession.value == null) {
+        if (fresh.isNotEmpty() && callMap.isEmpty() && _callSession.value == null) {
             runOnPjsipThread {
                 fresh.forEach { reAddAccountIfNeeded(it) }
             }
@@ -298,28 +306,31 @@ object SipEngine {
     /**
      * Called by SipService whenever the global NAT settings change. Re-applies
      * them by re-adding all enabled accounts so the new TURN config takes effect
-     * without a restart.
+     * without a restart. Never interrupts an active call.
      */
     fun updateGlobalNatSettings(server: String?, username: String?, password: String?, transport: TurnTransport) {
-        val changed = globalTurnServer != server ||
-                globalTurnUsername != username ||
-                globalTurnPassword != password ||
+        val normServer = server?.trim().orEmpty()
+        val normUser = username?.trim().orEmpty()
+        val normPass = password?.trim().orEmpty()
+        val changed = (globalTurnServer ?: "") != normServer ||
+                (globalTurnUsername ?: "") != normUser ||
+                (globalTurnPassword ?: "") != normPass ||
                 globalTurnTransport != transport
-        globalTurnServer = server
-        globalTurnUsername = username
-        globalTurnPassword = password
+        globalTurnServer = normServer
+        globalTurnUsername = normUser
+        globalTurnPassword = normPass
         globalTurnTransport = transport
+        if (!changed) return
         log(
-            "Global NAT settings updated: TURN server=${server ?: "(none)"} transport=$transport " +
+            "Global NAT settings updated: TURN server=${normServer.ifBlank { "(none)" }} transport=$transport " +
                 "→ re-adding enabled accounts",
             false
         )
-        if (!changed) return
         val accounts = accountMap.keys.toList()
         val fresh = accountConfigs.values.toList()
         // Re-add every account currently configured so ICE/TURN negotiation picks
-        // up the new global values.
-        if (accounts.isNotEmpty()) {
+        // up the new global values (never tear down accounts mid-call).
+        if (accounts.isNotEmpty() && callMap.isEmpty() && _callSession.value == null) {
             runOnPjsipThread {
                 fresh.forEach { reAddAccountIfNeeded(it) }
             }
@@ -947,6 +958,28 @@ object SipEngine {
             registerCurrentThreadEx()
             val ep = endpoint ?: return@runOnPjsipThread
             try {
+                // Never call ep.handleIpChange(restartListener = true) or reopen audio
+                // devices while a call is active: restarting UDP/TCP/TLS listeners
+                // mid-call drops dialogs behind carrier NAT/PBXs and background AudioRecord
+                // reopens risk OS mic silence on Android 14+.
+                if (NetworkReconnectPolicy.resolveIpChangeMode(callMap.isNotEmpty()) ==
+                    NetworkReconnectPolicy.ActiveCallIpChangeMode.REREGISTER_ACCOUNTS_ONLY
+                ) {
+                    log("handleIpChange: active call in progress — re-registering accounts only without restarting call transports/audio")
+                    accountMap.values.forEach { acc ->
+                        try {
+                            synchronized(pjsipLock) { acc.setRegistration(true) }
+                        } catch (e: Throwable) {
+                            val isBusy = e.message?.contains("PJSIP_EBUSY", ignoreCase = true) == true ||
+                                e.message?.contains("Object is busy", ignoreCase = true) == true
+                            if (!isBusy) {
+                                log("handleIpChange: re-register failed: ${e.message}", true)
+                            }
+                        }
+                    }
+                    return@runOnPjsipThread
+                }
+
                 var handledNatively = false
                 val ipParam = IpChangeParam().apply {
                     restartListener = true
@@ -971,22 +1004,6 @@ object SipEngine {
                         } catch (e: Throwable) {
                             log("handleIpChange: re-register failed: ${e.message}", true)
                         }
-                    }
-                }
-
-                // Re-establish media for any in-progress call so a network switch
-                // (Wi-Fi → cellular) doesn't leave audio one-way or silent.
-                callMap.keys.toList().forEach { callId ->
-                    try {
-                        // ORDER MATTERS: forceAudioDevicesForCall() restarts the sound
-                        // device (pjsua_set_snd_dev), which tears down any previously
-                        // established startTransmit bridges. Restart the device FIRST,
-                        // then re-establish the bridges with fresh media objects.
-                        forceAudioDevicesForCall()
-                        reconnectAudioPathForCall(callId)
-                        log("handleIpChange: reconnected audio for active callId=$callId", false)
-                    } catch (e: Throwable) {
-                        log("handleIpChange: failed to reconnect audio for callId=$callId: ${e.message}", true)
                     }
                 }
             } catch (e: Throwable) {

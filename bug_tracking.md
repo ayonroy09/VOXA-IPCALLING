@@ -1,4 +1,10 @@
-# Voxa Bug Tracker (v4.7.0)
+# Voxa Bug Tracker (v4.7.1)
+
+## Resolved (v4.7.1 Google Phone Audio & Call-Drop Hotfix)
+- [x] `SipService` downgrading incoming FGS type to `TYPE_PHONE_CALL` only (stripping `TYPE_MICROPHONE` on API 34+ before `CONFIRMED`) + missing `prepareForCallAudio()` in `SipConnection.onAnswer()`/`onUnhold()` → preserved `activeCallType()` throughout incoming/ringing and Telecom answer/resume
+- [x] `v4.7.0` forcing PJSIP WebRTC software EC/NS (`setEcOptions(128, 200)`) on every call via `globalEcEnabled`/`globalNsEnabled = true` defaults, stacking on Android HAL AEC and silencing TX speech → moved software EC/NS keys (`software_ec_enabled`, `software_ns_enabled`) back to `false` by default (matching v4.6.1 platform HAL handling)
+- [x] `SipEngine.handleIpChange()` restarting PJSIP listeners (`restartListener = true`) and reopening audio devices while calls were active, plus `SipService` `NetworkCallback` triggering `handleIpChange`/`reconnectOnNetworkChange` for errored secondary accounts on unchanged networks and `updateGlobalNatSettings()` cold-start `null != ""` account wipe → fixed via `NetworkReconnectPolicy`, normalized NAT state + active-call guards, and Doze heartbeat active-call guard
+- [x] Telecom `CAPABILITY_HOLD | CAPABILITY_SUPPORT_HOLD` omitted upfront & missing `markConfirmedWithHold()` in `SipCallDelegate` + `SipAudioRouter` `clearCommunicationDevice()` / `TYPE_BLE_HEADSET` fallback & `SipCallDelegate` blind 4s rebuild fighting Google Phone routing → fixed
 
 ## Resolved (v4.7.0 Routine Audit)
 - [x] `SipEngine` account re-add / remove race (`h.post` self-deleting newly added account) → serialized unified `removeAccountOnPjsipThread()` under `pjsipLock`, plus `engineGeneration` `init()`/`destroy()` guard

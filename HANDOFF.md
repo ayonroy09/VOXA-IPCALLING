@@ -1,7 +1,25 @@
-# Voxa v4.7.0 — Agent Handoff Summary
+# Voxa v4.7.1 — Agent Handoff Summary
 
-**Last Verified Build:** `:app:testDebugUnitTest` (63/63 tests, 0 failures), `:app:assembleDebug`, `:app:lintDebug` — exit 0
-**Package / Version:** `com.voxa.sip` — `versionCode 470`, `versionName "4.7.0"`
+**Last Verified Build:** `:app:testDebugUnitTest` (69/69 tests, 0 failures), `:app:assembleDebug`, `:app:lintDebug` — exit 0
+**Package / Version:** `com.voxa.sip` — `versionCode 471`, `versionName "4.7.1"`
+
+---
+
+## Session: Google Phone One-Way Audio & Call-Drop Hotfix → 4.7.1 (2026-12-07)
+
+Resolved two-way voice loss in Google Phone (`SYSTEM_DIALER`) and mid-call/registration drops introduced in `4.7.0`:
+
+- **Google Phone Microphone FGS & Telecom Audio Route Preservation:**
+  - `SipService.observeCallState` (`CallState.INCOMING`/`EARLY`) no longer downgrades the foreground service to `TYPE_PHONE_CALL` only — preserves `ForegroundServiceTypes.activeCallType()` (`phoneCall | microphone` on API 34+) from incoming/ringing through `CONFIRMED` so background answers in Google Phone never open `AudioRecord` to OS silence.
+  - `SipConnection.onAnswer()` and `SipConnection.onUnhold()` invoke `SipService.prepareForCallAudio(appContext)` inside the Telecom exemption window, and `onCallAudioStateChanged()` triggers `SipEngine.reconnectAudioPathForCall()` when Bluetooth routing transitions occur mid-call.
+  - Restored upfront `CAPABILITY_MUTE | CAPABILITY_HOLD | CAPABILITY_SUPPORT_HOLD` in `SipConnectionService` and switched `SipCallDelegate` `CONFIRMED` updates to `conn.markConfirmedWithHold()`.
+  - `SipAudioRouter.reclaimVoipCapture()` preserves Telecom's active `communicationDevice` when `isSystemDialerManaged == true`, falls back cleanly from `TYPE_BLE_HEADSET` to `TYPE_BLUETOOTH_SCO`/earpiece in `routeAudioToBluetooth()`, and `SipCallDelegate` stops fighting `MODE_IN_CALL` or running blind 4s teardown rebuilds on system-dialer calls.
+- **Restored Platform AEC/NS Defaults (`AccountRepository`, `SipEngine`, `SipViewModel`, `SettingsScreen`):**
+  - Switched `AccountRepository` software filter keys to `software_ec_enabled` / `software_ns_enabled` defaulting `false` (and `SipEngine`/`SipViewModel` defaults `false`), stopping `v4.7.0`'s automatic `adm.setEcOptions(128, 200)` override on top of Android HAL AEC so TX speech isn't suppressed or misclassified by `MicHealthPolicy`.
+- **Active-Call & Network Stability (`NetworkReconnectPolicy`, `SipEngine`, `SipService`):**
+  - `SipEngine.handleIpChange()` now runs `REREGISTER_ACCOUNTS_ONLY` (`acc.setRegistration(true)`) whenever `callMap.isNotEmpty()`, preventing `ep.handleIpChange(restartListener = true)` and `forceAudioDevicesForCall()` from dropping live SIP/RTP dialogs or breaking background audio.
+  - `SipService` `NetworkCallback` uses `NetworkReconnectPolicy.decideOnAvailable()` so an errored secondary account on an unchanged network neither triggers active-call `handleIpChange()` nor wipes healthy registrations/transports; normalized `updateGlobalNatSettings()` empty strings so cold-start collection never re-adds accounts unnecessarily; skipped non-forced Doze heartbeat registration refresh while a call is active; and reset `lastForegroundType` / `hasSeenInitialNetworkCallback` in `onDestroy()`.
+- **Tests (`NetworkReconnectPolicyTest.kt`):** Added 6 new JVM unit tests (**69/69 passing across 10 suites**).
 
 ---
 

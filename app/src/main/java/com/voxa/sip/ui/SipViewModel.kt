@@ -494,9 +494,9 @@ class SipViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     val globalEcEnabled: StateFlow<Boolean> = repo.globalEcEnabled
-        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val globalNsEnabled: StateFlow<Boolean> = repo.globalNsEnabled
-        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val globalAgcEnabled: StateFlow<Boolean> = repo.globalAgcEnabled
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
@@ -537,15 +537,27 @@ class SipViewModel(app: Application) : AndroidViewModel(app) {
     fun setProximityWakeLock(enabled: Boolean) = viewModelScope.launch { repo.setProximityWakeLockEnabled(enabled) }
     fun setGlobalEcEnabled(context: Context, enabled: Boolean) = viewModelScope.launch {
         repo.setGlobalEcEnabled(enabled)
-        reapplyGlobalAudioSettings()
+        com.voxa.sip.service.SipEngine.applyGlobalAudioSettings(
+            ec = enabled,
+            ns = globalNsEnabled.value,
+            agc = globalAgcEnabled.value
+        )
     }
     fun setGlobalNsEnabled(context: Context, enabled: Boolean) = viewModelScope.launch {
         repo.setGlobalNsEnabled(enabled)
-        reapplyGlobalAudioSettings()
+        com.voxa.sip.service.SipEngine.applyGlobalAudioSettings(
+            ec = globalEcEnabled.value,
+            ns = enabled,
+            agc = globalAgcEnabled.value
+        )
     }
     fun setGlobalAgcEnabled(context: Context, enabled: Boolean) = viewModelScope.launch {
         repo.setGlobalAgcEnabled(enabled)
-        reapplyGlobalAudioSettings()
+        com.voxa.sip.service.SipEngine.applyGlobalAudioSettings(
+            ec = globalEcEnabled.value,
+            ns = globalNsEnabled.value,
+            agc = enabled
+        )
     }
 
     fun reapplyGlobalAudioSettings() {

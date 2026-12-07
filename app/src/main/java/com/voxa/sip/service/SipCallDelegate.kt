@@ -63,17 +63,18 @@ class SipCallDelegate(
             try {
                 val session = _callSession.value
                 val drifted = audioManager.mode != AudioManager.MODE_IN_COMMUNICATION
-                if (drifted) {
+                val systemDialerOwnsLiveMic = session?.isSystemDialerManaged == true && micProvenAlive
+                if (drifted && !systemDialerOwnsLiveMic) {
                     log("AUDIO WATCHDOG: mode was ${audioManager.mode}, reclaiming VoIP capture path", false)
                     SipEngine.audioRouter?.reclaimVoipCapture()
                 }
-                if (audioManager.isMicrophoneMute && session?.isMuted != true) {
+                if (audioManager.isMicrophoneMute && session?.isMuted != true && session?.isSystemDialerManaged != true) {
                     audioManager.isMicrophoneMute = false
                     log("AUDIO WATCHDOG: cleared microphone mute", false)
                 }
                 val liveCallId = session?.callId ?: -1
                 val now = SystemClock.elapsedRealtime()
-                if (drifted && liveCallId >= 0 &&
+                if (drifted && !systemDialerOwnsLiveMic && liveCallId >= 0 &&
                     micReclaims < MicHealthPolicy.MAX_REPAIRS_PER_CALL &&
                     now - lastReclaimAtMs > 3_000L
                 ) {
@@ -102,13 +103,16 @@ class SipCallDelegate(
      * capture device. Only used while repairing a call that already lost the mic.
      */
     private fun reclaimAndReopen(callId: Int, alternateDevice: Boolean, tag: String) {
-        audioManager.mode = AudioManager.MODE_NORMAL
+        val isSystemManaged = _callSession.value?.isSystemDialerManaged == true
+        if (!isSystemManaged) {
+            audioManager.mode = AudioManager.MODE_NORMAL
+        }
         mainHandler.postDelayed({
-            SipEngine.audioRouter?.reclaimVoipCapture(forceReroute = true)
+            SipEngine.audioRouter?.reclaimVoipCapture(forceReroute = !isSystemManaged)
             SipEngine.repairCallAudio(callId, alternateCaptureDevice = alternateDevice) { outcome ->
                 log("$tag: $outcome", false)
             }
-        }, 150L)
+        }, if (isSystemManaged) 0L else 150L)
     }
 
     /** Starts Voxa's own AudioRecord feeding the call, bypassing the device capture path. */
@@ -124,10 +128,11 @@ class SipCallDelegate(
      * never reported any signal. Purely level-driven detection cannot fire when the OS
      * silences a working capture via platform noise suppression, so this guarantees the
      * input is re-opened at least once per call before the ladder gives up.
+     * Skips system-dialer calls so Google Phone's active route isn't torn down while quiet.
      */
     private fun ensureMicPathRebuilt(callId: Int) {
         val live = _callSession.value ?: return
-        if (live.callId != callId || live.state != CallState.CONFIRMED || live.isMuted) return
+        if (live.callId != callId || live.state != CallState.CONFIRMED || live.isMuted || live.isSystemDialerManaged) return
         if (micProvenAlive || micRepairsDone > 0 || micReclaims > 0) return
         micReclaims++
         // Count the rebuild as the first rung so the level-driven ladder does not
@@ -599,7 +604,7 @@ class SipCallDelegate(
                 SipConnectionService.getConnection(currentCallId)?.let { conn ->
                     try {
                         when (newState) {
-                            CallState.CONFIRMED -> conn.setActive()
+                            CallState.CONFIRMED -> conn.markConfirmedWithHold()
                             // In Android Telecom, setRinging() is EXCLUSIVELY for incoming calls.
                             // Outgoing calls receiving SIP 180/183 (EARLY) must stay in DIALING state;
                             // calling setRinging() on an outgoing call confuses Google Phone into

@@ -125,12 +125,13 @@ class SipConnectionService : ConnectionService() {
         Log.d(TAG, "onCreateOutgoingConnection (systemManaged=$isSystemManaged)")
         com.voxa.sip.util.SipLogger.log(TAG, "onCreateOutgoingConnection (systemManaged=$isSystemManaged)")
 
-        val connection = SipConnection(isSystemManaged)
+        val connection = SipConnection(isSystemManaged, applicationContext)
         applyVoxaStatusHint(connection)
         val address = request?.address
         address?.let { connection.setAddress(it, TelecomManager.PRESENTATION_ALLOWED) }
         connection.setInitializing()
-        connection.connectionCapabilities = Connection.CAPABILITY_MUTE
+        connection.connectionCapabilities =
+            Connection.CAPABILITY_MUTE or Connection.CAPABILITY_HOLD or Connection.CAPABILITY_SUPPORT_HOLD
 
         connection.audioModeIsVoip = true
         if (!isSystemManaged) {
@@ -306,7 +307,7 @@ class SipConnectionService : ConnectionService() {
         SipService.prepareForCallAudio(applicationContext)
         val isSystemManaged = isSystemManagedRequest(connectionManagerPhoneAccount, request)
         Log.d(TAG, "onCreateIncomingConnection (systemManaged=$isSystemManaged)")
-        val connection = SipConnection(isSystemManaged)
+        val connection = SipConnection(isSystemManaged, applicationContext)
         val activeAccName = SipEngine.callSession.value?.accountId?.let { SipEngine.accountConfigs[it]?.displayName }
         applyVoxaStatusHint(connection, activeAccName)
         request?.address?.let { connection.setAddress(it, TelecomManager.PRESENTATION_ALLOWED) }
@@ -318,7 +319,8 @@ class SipConnectionService : ConnectionService() {
 
         connection.setInitializing()
         connection.setRinging()
-        connection.connectionCapabilities = Connection.CAPABILITY_MUTE
+        connection.connectionCapabilities =
+            Connection.CAPABILITY_MUTE or Connection.CAPABILITY_HOLD or Connection.CAPABILITY_SUPPORT_HOLD
         connection.audioModeIsVoip = true
         if (!isSystemManaged) {
             connection.connectionProperties = Connection.PROPERTY_SELF_MANAGED
@@ -374,9 +376,13 @@ class SipConnectionService : ConnectionService() {
     }
 }
 
-class SipConnection(private val isSystemManaged: Boolean = false) : Connection() {
+class SipConnection(
+    private val isSystemManaged: Boolean = false,
+    private val appContext: android.content.Context? = null
+) : Connection() {
     var callId: Int = -1
     @Volatile var isDestroyed: Boolean = false
+    private var lastReportedAudioRoute: Int = -1
     private val connectionScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     init {
@@ -393,6 +399,7 @@ class SipConnection(private val isSystemManaged: Boolean = false) : Connection()
     override fun onAnswer() {
         if (isDestroyed) return
         Log.d("SipConnection", "onAnswer(id=$callId, systemManaged=$isSystemManaged)")
+        appContext?.let { SipService.prepareForCallAudio(it) }
         markConfirmedWithHold()
         connectionScope.launch {
             SipEngine.answerCall(callId)
@@ -443,6 +450,7 @@ class SipConnection(private val isSystemManaged: Boolean = false) : Connection()
     override fun onUnhold() {
         if (isDestroyed) return
         Log.d("SipConnection", "onUnhold(id=$callId)")
+        appContext?.let { SipService.prepareForCallAudio(it) }
         setActive()
         connectionScope.launch {
             SipAudioController.holdCall(false)
@@ -479,6 +487,8 @@ class SipConnection(private val isSystemManaged: Boolean = false) : Connection()
         if (state == null) return
         SipAudioController.setMute(state.isMuted)
         val route = state.route
+        val previousRoute = lastReportedAudioRoute
+        lastReportedAudioRoute = route
         val mode = when {
             route and CallAudioState.ROUTE_BLUETOOTH != 0 -> AudioDeviceMode.BLUETOOTH
             route and CallAudioState.ROUTE_SPEAKER != 0 -> AudioDeviceMode.SPEAKER
@@ -487,6 +497,13 @@ class SipConnection(private val isSystemManaged: Boolean = false) : Connection()
         SipEngine.setConfirmedAudioRoute(mode)
         if (isSystemManaged) {
             SipAudioController.setSpeaker(mode == AudioDeviceMode.SPEAKER)
+            val routeChanged = previousRoute != -1 && previousRoute != route
+            val btInvolvement = ((route or previousRoute.coerceAtLeast(0)) and CallAudioState.ROUTE_BLUETOOTH) != 0
+            if (routeChanged && btInvolvement && callId >= 0 &&
+                SipEngine.callSession.value?.state == CallState.CONFIRMED
+            ) {
+                SipEngine.reconnectAudioPathForCall(callId)
+            }
         }
     }
 }

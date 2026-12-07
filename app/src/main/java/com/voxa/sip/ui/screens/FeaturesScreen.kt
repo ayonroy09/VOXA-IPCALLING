@@ -87,9 +87,9 @@ fun FeaturesScreen(
 
     val features = listOf(
         FeatureGuideItem(
-            title = "Hold Controls, Bluetooth LE & Engine Polish",
-            badge = "New in 4.7.0",
-            description = "Place active calls on hold right from the call screen, route audio seamlessly to Bluetooth LE headsets, and rely on hardened SIP reconnection, echo control, and UnifiedPush discovery.",
+            title = "Google Phone Voice & Call-Drop Hotfix",
+            badge = "New in 4.7.1",
+            description = "Restored two-way voice in Google Phone by preserving microphone FGS permissions while ringing/answering, preventing forced software EC/NS from muting mics by default, protecting active calls from listener restarts, and enabling Hold controls cleanly.",
             icon = Icons.Default.PauseCircle,
             accent = VoxaEmerald,
             actionLabel = "Open All Settings",

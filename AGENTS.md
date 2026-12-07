@@ -1,7 +1,7 @@
-# AGENTS.md — Voxa Android SIP Softphone (v4.7.0)
+# AGENTS.md — Voxa Android SIP Softphone (v4.7.1)
 
 ## Project Snapshot
-- **App:** Voxa (`com.voxa.sip`), `versionCode 470`, `versionName "4.7.0"`
+- **App:** Voxa (`com.voxa.sip`), `versionCode 471`, `versionName "4.7.1"`
 - **Stack:** Kotlin `2.3.10`, KSP `2.3.6`, AGP `9.1.1`, Gradle `9.9.1`, `compileSdk 36`, `targetSdk 35`, `minSdk 26`, Jetpack Compose (Material 3 Expressive, "Soft Dial" design tokens in `ui/theme/VoxaTokens.kt`), Room v4 (explicit migrations), DataStore Preferences, PJSIP `2.18.0` (`app/libs/pjsua2-classes.jar` + `app/src/main/jniLibs/arm64-v8a/{libpjsua2.so,libc++_shared.so}`; static OpenSSL 3.3.2, libopus, WebRTC AEC built in).
 - **Deep Architecture Reference:** Read `HANDOFF.md` for current status and `APP_UNDERSTANDING.md` for architectural and historical PJSIP/device debugging context when touching low-level audio or SIP internals.
 
@@ -14,7 +14,7 @@ $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon
 ```
 - **Heap:** `gradle.properties` sets `org.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=1024m`. Do not lower it (512 MiB causes GC thrash during `:app:mergeExtDexDebug`).
-- **Definition of Done:** Never mark code edits complete until `:app:testDebugUnitTest` (currently 63/63 passing across 9 suites), `:app:assembleDebug`, AND `:app:lintDebug` exit `0`. Signed release builds run via `.github/workflows/release.yml` (`workflow_dispatch`) or local `keystore.properties`.
+- **Definition of Done:** Never mark code edits complete until `:app:testDebugUnitTest` (currently 69/69 passing across 10 suites), `:app:assembleDebug`, AND `:app:lintDebug` exit `0`. Signed release builds run via `.github/workflows/release.yml` (`workflow_dispatch`) or local `keystore.properties`.
 
 ## Non-Negotiable Technical Invariants
 
@@ -47,7 +47,7 @@ $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
 - **Plain-English UX:** Keep user-facing settings free of raw VoIP jargon (`ICE`, `STUN`, `TURN`, `NAT traversal`) unless paired with a simple plain-English explanation in parentheses underneath. Keep `ic_notif_call.xml` a pure-white (`#FFFFFFFF`) monochrome silhouette.
 
 ## Key File Map
-- **SIP Engine & Audio:** `app/src/main/java/com/voxa/sip/service/{SipEngine,SipTransportManager,SipAccountDelegate,SipCallDelegate,SipAudioController,EchoControl,LiveCapturePort,CallEncryptionHelper}.kt`
+- **SIP Engine & Audio:** `app/src/main/java/com/voxa/sip/service/{SipEngine,SipTransportManager,SipAccountDelegate,SipCallDelegate,SipAudioController,EchoControl,NetworkReconnectPolicy,LiveCapturePort,CallEncryptionHelper}.kt`
 - **Service, Power & Push:** `app/src/main/java/com/voxa/sip/service/{SipService,SipServiceNotification,SipWakeLockManager,SipPushManager,SipKeepAliveReceiver,VoxaPushReceiver}.kt`
 - **Google Phone / Telecom:** `app/src/main/java/com/voxa/sip/service/{TelecomHelper,SipConnectionService,VoxaCallRedirectionService,CallChooserActivity}.kt`
 - **Data & Security:** `app/src/main/java/com/voxa/sip/data/model/SipModels.kt`, `data/local/{AppDatabase,Converters,Entities}.kt`, `data/repository/{AccountRepository,BalanceRepository,CallLogRepository,ContactsRepository}.kt`, `util/{CryptoHelper,TlsCaHelper}.kt`
