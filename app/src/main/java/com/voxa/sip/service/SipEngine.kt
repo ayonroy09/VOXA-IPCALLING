@@ -171,6 +171,27 @@ object SipEngine {
     private val initLock = Any()
     private var initCallCount = 0
 
+    /**
+     * Live SipService instances sharing this singleton engine.
+     *
+     * Telecom cold-starts SipService to place a Google Phone call, and the previous
+     * instance can be torn down at the same moment. Without this count the old
+     * instance's onDestroy() destroyed the endpoint the new instance was dialing on
+     * ("endpoint is null" then "account not found in accountMap").
+     */
+    private val liveServiceInstances = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** Called by SipService.onCreate, before the engine is initialised. */
+    fun acquireServiceInstance() {
+        liveServiceInstances.incrementAndGet()
+    }
+
+    /** Called by SipService.onDestroy. True when this was the last live instance. */
+    fun releaseServiceInstance(): Boolean =
+        liveServiceInstances.updateAndGet { if (it > 0) it - 1 else 0 } == 0
+
+    internal fun hasLiveServiceInstance(): Boolean = liveServiceInstances.get() > 0
+
     internal val _callSession = MutableStateFlow<CallSession?>(null)
     val callSession: StateFlow<CallSession?> = _callSession.asStateFlow()
 
@@ -625,7 +646,24 @@ object SipEngine {
     private fun addAccountOnPjsipThread(account: SipAccount): Boolean {
         registerCurrentThreadEx()
         logEx("addAccount: id=${account.id} user=${account.username} passLen=${account.password.length}")
-        val ep = endpoint ?: run {
+        var ep = endpoint
+        if (ep == null) {
+            // Self-heal: a stale teardown can leave the engine without an endpoint while
+            // the service is alive and a call is being placed. Rebuild it here instead of
+            // failing the add (that failure is what made the first Dialer call die).
+            val ctx = appContext
+            if (ctx != null) {
+                logEx("addAccount: endpoint is null — re-initialising PJSIP before retry", true)
+                try {
+                    initCallCount++
+                    doInitLocked(ctx, initCallCount)
+                } catch (e: Throwable) {
+                    logEx("addAccount: re-init failed: ${e.message}", true)
+                }
+                ep = endpoint
+            }
+        }
+        if (ep == null) {
             logEx("addAccount failed: endpoint is null. PJSIP might not be initialized.", true)
             return false
         }
@@ -2090,10 +2128,33 @@ object SipEngine {
                 log("destroy skipped: newer init() already requested", false)
                 return@runOnPjsipThread
             }
+            if (!EngineTeardownPolicy.shouldDestroy(
+                    hasLiveServiceInstance = hasLiveServiceInstance(),
+                    hasActiveCall = _callSession.value != null,
+                    hasLiveTelecomConnection = SipConnectionService.hasLiveConnections()
+                )
+            ) {
+                log(
+                    "destroy skipped: engine still in use (service=${hasLiveServiceInstance()}, " +
+                        "call=${_callSession.value != null}, " +
+                        "telecom=${SipConnectionService.hasLiveConnections()})",
+                    false
+                )
+                return@runOnPjsipThread
+            }
             registerCurrentThreadEx()
             try {
             synchronized(initLock) {
                 if (engineGeneration.get() != destroyGen) return@runOnPjsipThread
+                if (!EngineTeardownPolicy.shouldDestroy(
+                        hasLiveServiceInstance = hasLiveServiceInstance(),
+                        hasActiveCall = _callSession.value != null,
+                        hasLiveTelecomConnection = SipConnectionService.hasLiveConnections()
+                    )
+                ) {
+                    log("destroy skipped: service instance or call appeared while tearing down", false)
+                    return@runOnPjsipThread
+                }
                 synchronized(pjsipLock) {
                     callMap.values.forEach { it.safeDeleteLocked() }
                     callMap.clear()

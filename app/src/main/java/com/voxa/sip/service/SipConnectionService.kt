@@ -30,6 +30,9 @@ class SipConnectionService : ConnectionService() {
 
         fun getConnection(callId: Int): SipConnection? = activeConnections[callId]
 
+        /** True while Telecom still owns a call (used to block engine teardown). */
+        fun hasLiveConnections(): Boolean = activeConnections.isNotEmpty()
+
         fun registerConnection(callId: Int, connection: SipConnection) {
             activeConnections[callId] = connection
         }
@@ -246,6 +249,14 @@ class SipConnectionService : ConnectionService() {
                 var attempt = 0
                 var success = false
                 while (true) {
+                    // A stale teardown can leave the account map empty (log: "makeCall
+                    // failed ... not found in accountMap"). Re-add before every attempt;
+                    // addAccount now rebuilds a missing endpoint itself.
+                    if (!SipEngine.accountMap.containsKey(chosenAccount.id)) {
+                        Log.w(TAG, "account ${chosenAccount.id} missing before dial — re-adding")
+                        SipEngine.addAccount(chosenAccount)
+                        delay(SystemDialerDialPolicy.RETRY_DELAY_MS)
+                    }
                     success = SipEngine.makeCall(
                         accountId = chosenAccount.id,
                         destination = dialUri,

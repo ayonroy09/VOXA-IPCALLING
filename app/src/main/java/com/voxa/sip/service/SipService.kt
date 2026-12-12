@@ -167,6 +167,10 @@ class SipService : Service() {
     override fun onCreate() {
         super.onCreate()
 
+        // Register before anything else: the engine is a process-wide singleton and
+        // must not be torn down by another instance's onDestroy() while this one dials.
+        SipEngine.acquireServiceInstance()
+
         // Must call startForeground() before anything else. The service is started
         // via startForegroundService(), and if we stopSelf() (e.g. missing mic
         // permission) or do any slow work before calling startForeground(), Android
@@ -1243,10 +1247,17 @@ class SipService : Service() {
         if (::wakeLockManager.isInitialized) {
             wakeLockManager.releaseWakeLock()
         }
-        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
-            try {
-                SipEngine.destroy()
-            } catch (_: Exception) {}
+        val lastLiveInstance = SipEngine.releaseServiceInstance()
+        if (lastLiveInstance) {
+            kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    SipEngine.destroy()
+                } catch (_: Exception) {}
+            }
+        } else {
+            // Another SipService instance is alive (Telecom restarts the service for a
+            // Google Phone call): keep its endpoint, accounts and registration intact.
+            Log.w("SipService", "onDestroy: another instance is alive — keeping the PJSIP engine")
         }
         scope.cancel()
         super.onDestroy()

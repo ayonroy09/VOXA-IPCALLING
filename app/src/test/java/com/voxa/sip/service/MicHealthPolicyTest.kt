@@ -147,4 +147,48 @@ class MicHealthPolicyTest {
         assertTrue(MicHealthPolicy.shouldPickCommunicationDevice(currentDevicePresent = false))
         assertFalse(MicHealthPolicy.shouldPickCommunicationDevice(currentDevicePresent = true))
     }
+
+    @Test
+    fun `engine teardown is refused while another service instance is alive`() {
+        assertFalse(
+            EngineTeardownPolicy.shouldDestroy(
+                hasLiveServiceInstance = true,
+                hasActiveCall = false,
+                hasLiveTelecomConnection = false
+            )
+        )
+    }
+
+    @Test
+    fun `engine teardown is refused while Telecom owns a live connection`() {
+        assertFalse(
+            EngineTeardownPolicy.shouldDestroy(
+                hasLiveServiceInstance = false,
+                hasActiveCall = false,
+                hasLiveTelecomConnection = true
+            )
+        )
+    }
+
+    @Test
+    fun `engine teardown is refused while a call is up`() {
+        assertFalse(
+            EngineTeardownPolicy.shouldDestroy(
+                hasLiveServiceInstance = false,
+                hasActiveCall = true,
+                hasLiveTelecomConnection = false
+            )
+        )
+    }
+
+    @Test
+    fun `engine teardown proceeds only when nothing is left`() {
+        assertTrue(
+            EngineTeardownPolicy.shouldDestroy(
+                hasLiveServiceInstance = false,
+                hasActiveCall = false,
+                hasLiveTelecomConnection = false
+            )
+        )
+    }
 }
