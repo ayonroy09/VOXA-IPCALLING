@@ -33,6 +33,26 @@ class SipConnectionService : ConnectionService() {
         /** True while Telecom still owns a call (used to block engine teardown). */
         fun hasLiveConnections(): Boolean = activeConnections.isNotEmpty()
 
+        /**
+         * Outgoing calls Telecom has handed over but that have no SIP call yet.
+         *
+         * A connection only enters [activeConnections] once `makeCall()` succeeds
+         * (registerConnection further down this file), so during the dial the teardown
+         * guard would otherwise see nothing in use and delete the endpoint mid-dial.
+         */
+        private val pendingDials = java.util.concurrent.atomic.AtomicInteger(0)
+
+        internal fun beginPendingDial() {
+            pendingDials.incrementAndGet()
+        }
+
+        internal fun endPendingDial() {
+            pendingDials.updateAndGet { if (it > 0) it - 1 else 0 }
+        }
+
+        /** True while a Google Phone / Telecom dial is still being set up. */
+        internal fun hasPendingDial(): Boolean = pendingDials.get() > 0
+
         fun registerConnection(callId: Int, connection: SipConnection) {
             activeConnections[callId] = connection
         }
@@ -174,6 +194,10 @@ class SipConnectionService : ConnectionService() {
         }
 
         if (!rawNumber.isNullOrBlank()) {
+            // Hold the endpoint for the whole setup: Telecom restarts SipService for this
+            // call, and the previous instance's teardown must not delete the endpoint while
+            // the INVITE is being placed (log 2026-12-12 23:08:34).
+            beginPendingDial()
             serviceScope.launch {
                 val repo = AccountRepository(applicationContext)
                 val accounts = repo.accounts.first()
@@ -317,7 +341,7 @@ class SipConnectionService : ConnectionService() {
                         }
                     }
                 }
-            }
+            }.invokeOnCompletion { endPendingDial() }
         } else {
             connection.setDisconnected(DisconnectCause(DisconnectCause.ERROR))
             connection.destroy()

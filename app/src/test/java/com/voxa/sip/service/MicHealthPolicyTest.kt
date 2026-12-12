@@ -191,4 +191,21 @@ class MicHealthPolicyTest {
             )
         )
     }
+
+    /**
+     * Log 2026-12-12 23:08:32-34: the outgoing connection existed, but it is only registered
+     * after makeCall() succeeds, and the restarted SipService had not yet reached onCreate(),
+     * so every other guard was false and the endpoint was deleted mid-dial.
+     */
+    @Test
+    fun `engine teardown is refused while Telecom is still placing the call`() {
+        assertFalse(
+            EngineTeardownPolicy.shouldDestroy(
+                hasLiveServiceInstance = false,
+                hasActiveCall = false,
+                hasLiveTelecomConnection = false,
+                hasPendingDial = true
+            )
+        )
+    }
 }

@@ -2128,16 +2128,14 @@ object SipEngine {
                 log("destroy skipped: newer init() already requested", false)
                 return@runOnPjsipThread
             }
-            if (!EngineTeardownPolicy.shouldDestroy(
-                    hasLiveServiceInstance = hasLiveServiceInstance(),
-                    hasActiveCall = _callSession.value != null,
-                    hasLiveTelecomConnection = SipConnectionService.hasLiveConnections()
-                )
-            ) {
+            val liveService = hasLiveServiceInstance()
+            val liveCall = _callSession.value != null
+            val liveTelecom = SipConnectionService.hasLiveConnections()
+            val pendingDial = SipConnectionService.hasPendingDial()
+            if (!EngineTeardownPolicy.shouldDestroy(liveService, liveCall, liveTelecom, pendingDial)) {
                 log(
-                    "destroy skipped: engine still in use (service=${hasLiveServiceInstance()}, " +
-                        "call=${_callSession.value != null}, " +
-                        "telecom=${SipConnectionService.hasLiveConnections()})",
+                    "destroy skipped: engine still in use (service=$liveService, call=$liveCall, " +
+                        "telecom=$liveTelecom, pendingDial=$pendingDial)",
                     false
                 )
                 return@runOnPjsipThread
@@ -2149,7 +2147,8 @@ object SipEngine {
                 if (!EngineTeardownPolicy.shouldDestroy(
                         hasLiveServiceInstance = hasLiveServiceInstance(),
                         hasActiveCall = _callSession.value != null,
-                        hasLiveTelecomConnection = SipConnectionService.hasLiveConnections()
+                        hasLiveTelecomConnection = SipConnectionService.hasLiveConnections(),
+                        hasPendingDial = SipConnectionService.hasPendingDial()
                     )
                 ) {
                     log("destroy skipped: service instance or call appeared while tearing down", false)

@@ -14,12 +14,21 @@ package com.voxa.sip.service
 object EngineTeardownPolicy {
 
     /**
-     * True only when no service instance, no SIP call and no Telecom connection can still
-     * reference the endpoint.
+     * True only when no service instance, no SIP call, no Telecom connection and no dial in
+     * progress can still reference the endpoint.
+     *
+     * [hasPendingDial] covers the window the log shows: Telecom has already handed over the
+     * outgoing connection but `makeCall()` has not returned, so the connection is not yet in
+     * `activeConnections` and no call exists. `SipConnectionService` only registers a
+     * connection after a successful `makeCall()` (SipConnectionService.kt:291), and
+     * `SipService.prepareForCallAudio()` only fires an async `startForegroundService`, so a
+     * teardown from the previous instance could still land in that window.
      */
     fun shouldDestroy(
         hasLiveServiceInstance: Boolean,
         hasActiveCall: Boolean,
-        hasLiveTelecomConnection: Boolean
-    ): Boolean = !hasLiveServiceInstance && !hasActiveCall && !hasLiveTelecomConnection
+        hasLiveTelecomConnection: Boolean,
+        hasPendingDial: Boolean = false
+    ): Boolean =
+        !hasLiveServiceInstance && !hasActiveCall && !hasLiveTelecomConnection && !hasPendingDial
 }
