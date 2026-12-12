@@ -26,6 +26,8 @@ internal object MicHealthPolicy {
 
     const val MIN_CONFIRMED_MS = 1_200L
     const val SILENT_SAMPLES_BEFORE_REPAIR = 4
+    /** After a repair the capture was just re-opened, so a floor reading needs less proof. */
+    const val SILENT_SAMPLES_AFTER_REPAIR = 2
     const val MAX_REPAIRS_PER_CALL = 3
 
     /**
@@ -37,6 +39,20 @@ internal object MicHealthPolicy {
 
     data class Decision(val action: Int, val reason: String)
 
+    /**
+     * Whether the microphone demonstrably carries speech into the call.
+     *
+     * Capture is what the microphone delivers; outgoing is the very same signal after it
+     * passed the conference bridge, so outgoing can never exceed capture and a non-zero
+     * outgoing proves nothing on its own: the dead-mic noise floor travels through the
+     * bridge too (log 2026-12-12 23:59:29 — capture=26, outgoing=26, far end heard
+     * nothing). Only the in-app capture fallback makes outgoing independent, because it
+     * feeds the call while the device capture is detached.
+     */
+    fun isMicAlive(captureLevel: Long, outgoingLevel: Long, inAppCaptureActive: Boolean): Boolean =
+        captureLevel >= CAPTURE_ALIVE_MIN ||
+            (inAppCaptureActive && outgoingLevel >= CAPTURE_ALIVE_MIN)
+
     fun decide(
         muted: Boolean,
         callConfirmed: Boolean,
@@ -44,22 +60,28 @@ internal object MicHealthPolicy {
         captureLevel: Long,
         outgoingLevel: Long,
         silentSamples: Int,
-        repairsDone: Int
+        repairsDone: Int,
+        inAppCaptureActive: Boolean = false,
+        alternateInputAvailable: Boolean = true
     ): Decision {
         if (muted) return Decision(ACTION_NONE, "muted by user")
         if (!callConfirmed) return Decision(ACTION_NONE, "call not confirmed")
         if (confirmedForMs < MIN_CONFIRMED_MS) return Decision(ACTION_NONE, "settling")
-        if (outgoingLevel > 0) return Decision(ACTION_NONE, "far end already receiving audio")
-        if (captureLevel >= CAPTURE_ALIVE_MIN) return Decision(ACTION_NONE, "mic alive")
-        if (silentSamples < SILENT_SAMPLES_BEFORE_REPAIR) {
+        if (isMicAlive(captureLevel, outgoingLevel, inAppCaptureActive)) {
+            return Decision(ACTION_NONE, "mic alive")
+        }
+        val needed = if (repairsDone == 0) SILENT_SAMPLES_BEFORE_REPAIR else SILENT_SAMPLES_AFTER_REPAIR
+        if (silentSamples < needed) {
             return Decision(ACTION_NONE, "confirming silence")
         }
         return when {
             repairsDone == 0 ->
                 Decision(ACTION_RECLAIM, "silent mic: OEM audio mode took the capture path")
-            repairsDone == 1 ->
+            // A phone with one input device cannot gain anything from re-opening the same
+            // device: go straight to the source that bypasses PJSIP's capture path.
+            repairsDone == 1 && alternateInputAvailable ->
                 Decision(ACTION_ALT_DEVICE, "still silent after reclaim: trying another input device")
-            repairsDone < MAX_REPAIRS_PER_CALL ->
+            !inAppCaptureActive && repairsDone < MAX_REPAIRS_PER_CALL ->
                 Decision(ACTION_IN_APP_CAPTURE, "still silent: bypassing device capture with Voxa's own recorder")
             else ->
                 Decision(ACTION_GIVE_UP, "mic silent after all repairs")

@@ -93,7 +93,10 @@ class SipCallDelegate(
                     reclaimAndReopen(liveCallId, alternateDevice = false, tag = "MIC RECLAIM #$micReclaims")
                 }
                 watchdogTicks++
-                if (session != null && session.state == CallState.CONFIRMED && watchdogTicks % 3 == 0) {
+                // Every second tick (1.4s): the level samples decide how fast the repair
+                // ladder reaches the in-app capture fallback, and a dead capture path never
+                // recovers on its own.
+                if (session != null && session.state == CallState.CONFIRMED && watchdogTicks % 2 == 0) {
                     checkMicHealth(session)
                 }
             } catch (e: Throwable) {
@@ -170,6 +173,11 @@ class SipCallDelegate(
             }
             if (levels == null) return@probeCallAudioLevels
             val captureAlive = levels.captureLevel >= MicHealthPolicy.CAPTURE_ALIVE_MIN
+            val micAlive = MicHealthPolicy.isMicAlive(
+                captureLevel = levels.captureLevel,
+                outgoingLevel = levels.outgoingLevel,
+                inAppCaptureActive = SipEngine.isInAppCaptureActive
+            )
             if (captureAlive && SipEngine.isInAppCaptureActive) {
                 // The device microphone is delivering real audio while the in-app
                 // fallback feeds the call. Hand the mic back so the far end hears ONE
@@ -185,12 +193,12 @@ class SipCallDelegate(
                 SipEngine.clearDeviceCaptureBrokenFlag()
                 return@probeCallAudioLevels
             }
-            if (levels.outgoingLevel > 0L || captureAlive) {
+            if (micAlive) {
                 micProvenAlive = true
                 if (micSilentSamples > 0) {
                     log(
                         "MIC HEALTH: mic is back (capture=${levels.captureLevel}, " +
-                            "outgoing=${levels.outgoingLevel})",
+                            "outgoing=${levels.outgoingLevel}, inApp=${SipEngine.isInAppCaptureActive})",
                         false
                     )
                 }
@@ -198,7 +206,9 @@ class SipCallDelegate(
                 return@probeCallAudioLevels
             }
             // capture 1..CAPTURE_ALIVE_MIN-1 is a noise floor from a dead capture path
-            // (observed on phones whose far end hears nothing): keep escalating.
+            // (observed on phones whose far end hears nothing): keep escalating. A non-zero
+            // outgoing level is the same noise floor after the bridge, so it is never
+            // taken as proof that the far end hears speech.
             micSilentSamples++
             log(
                 "MIC HEALTH: faint capture only (capture=${levels.captureLevel}, " +
@@ -212,7 +222,9 @@ class SipCallDelegate(
                 captureLevel = levels.captureLevel,
                 outgoingLevel = levels.outgoingLevel,
                 silentSamples = micSilentSamples,
-                repairsDone = micRepairsDone
+                repairsDone = micRepairsDone,
+                inAppCaptureActive = SipEngine.isInAppCaptureActive,
+                alternateInputAvailable = SipEngine.hasAlternateCaptureDevice
             )
             when (decision.action) {
                 MicHealthPolicy.ACTION_RECLAIM, MicHealthPolicy.ACTION_ALT_DEVICE -> {
@@ -583,7 +595,12 @@ class SipCallDelegate(
                                     log("MIC PROBE: levels unavailable for callId=$probeCallId", false)
                                     return@probeCallAudioLevels
                                 }
-                                if (levels.captureLevel >= MicHealthPolicy.CAPTURE_ALIVE_MIN || levels.outgoingLevel > 0L) {
+                                val micAlive = MicHealthPolicy.isMicAlive(
+                                    captureLevel = levels.captureLevel,
+                                    outgoingLevel = levels.outgoingLevel,
+                                    inAppCaptureActive = SipEngine.isInAppCaptureActive
+                                )
+                                if (micAlive) {
                                     micProvenAlive = true
                                 }
                                 log(
@@ -591,7 +608,7 @@ class SipCallDelegate(
                                         "outgoing=${levels.outgoingLevel} " +
                                         "remote=${levels.remoteLevel} " +
                                         "device=${levels.captureDeviceName}(${levels.captureDevice})",
-                                    levels.captureLevel < MicHealthPolicy.CAPTURE_ALIVE_MIN
+                                    !micAlive
                                 )
                             }
                         }, 2500)

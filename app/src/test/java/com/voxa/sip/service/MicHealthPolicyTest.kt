@@ -14,7 +14,9 @@ class MicHealthPolicyTest {
         capture: Long = 0L,
         outgoing: Long = 0L,
         silentSamples: Int = MicHealthPolicy.SILENT_SAMPLES_BEFORE_REPAIR,
-        repairsDone: Int = 0
+        repairsDone: Int = 0,
+        inAppCaptureActive: Boolean = false,
+        alternateInputAvailable: Boolean = true
     ) = MicHealthPolicy.decide(
         muted = muted,
         callConfirmed = confirmed,
@@ -22,7 +24,9 @@ class MicHealthPolicyTest {
         captureLevel = capture,
         outgoingLevel = outgoing,
         silentSamples = silentSamples,
-        repairsDone = repairsDone
+        repairsDone = repairsDone,
+        inAppCaptureActive = inAppCaptureActive,
+        alternateInputAvailable = alternateInputAvailable
     )
 
     @Test
@@ -65,9 +69,61 @@ class MicHealthPolicyTest {
     }
 
     @Test
-    fun `far end already receiving audio means the mic path works`() {
-        val d = decide(capture = 0L, outgoing = 14L, silentSamples = 99)
+    fun `faint outgoing level is the same noise floor and never proves the mic works`() {
+        // Log 2026-12-12 23:59:29: capture=26, outgoing=26 and the far end heard nothing.
+        // Outgoing is the capture signal after the conference bridge, so a faint outgoing
+        // level is the dead-mic floor as well — the old rule read it as "far end already
+        // receiving audio" and cancelled the repair ladder, which is why the mic stayed
+        // dead for the whole call.
+        val d = decide(capture = 26L, outgoing = 26L, silentSamples = 99)
+        assertEquals(MicHealthPolicy.ACTION_RECLAIM, d.action)
+    }
+
+    @Test
+    fun `in-app capture that transmits speech keeps the call alive`() {
+        // The fallback feeds the call while the device capture is detached, so here the
+        // outgoing level is independent evidence and speech on it means the mic works.
+        val d = decide(capture = 0L, outgoing = 140L, silentSamples = 99, inAppCaptureActive = true)
         assertEquals(MicHealthPolicy.ACTION_NONE, d.action)
+    }
+
+    @Test
+    fun `in-app capture that transmits only a noise floor still escalates`() {
+        val d = decide(
+            capture = 0L, outgoing = 26L, silentSamples = 99,
+            repairsDone = 2, inAppCaptureActive = true
+        )
+        assertEquals(MicHealthPolicy.ACTION_GIVE_UP, d.action)
+    }
+
+    @Test
+    fun `single-input phone skips the alternate-device rung`() {
+        // One input device means re-opening it cannot help, so the ladder goes straight to
+        // Voxa's own recorder instead of spending a sampling window on the same reopen.
+        assertEquals(
+            MicHealthPolicy.ACTION_ALT_DEVICE,
+            decide(repairsDone = 1, alternateInputAvailable = true).action
+        )
+        assertEquals(
+            MicHealthPolicy.ACTION_IN_APP_CAPTURE,
+            decide(repairsDone = 1, alternateInputAvailable = false).action
+        )
+    }
+
+    @Test
+    fun `after a repair a shorter run of faint samples escalates`() {
+        assertEquals(
+            MicHealthPolicy.ACTION_NONE,
+            decide(repairsDone = 1, silentSamples = 1, alternateInputAvailable = false).action
+        )
+        assertEquals(
+            MicHealthPolicy.ACTION_IN_APP_CAPTURE,
+            decide(
+                repairsDone = 1,
+                silentSamples = MicHealthPolicy.SILENT_SAMPLES_AFTER_REPAIR,
+                alternateInputAvailable = false
+            ).action
+        )
     }
 
     @Test

@@ -1590,10 +1590,12 @@ object SipEngine {
                     val adm = endpoint?.audDevManager() ?: return@runOnPjsipThread
                     val devs = adm.enumDev2()
                     val names = try {
+                        var inputs = 0
                         (0 until devs.size).map { i ->
                             val info = try { devs.get(i) } catch (_: Throwable) { null }
+                            if ((info?.inputCount ?: 0) > 0) inputs++
                             "${i}:${info?.name}"
-                        }.joinToString(", ")
+                        }.also { captureInputCount = inputs }.joinToString(", ")
                     } finally {
                         runCatching { devs.delete() }
                     }
@@ -1768,6 +1770,19 @@ object SipEngine {
     private var inAppPlaylistPlayer: AudioMediaPlayer? = null
     private var liveCapturePort: LiveCapturePort? = null
     private var liveCaptureTarget: AudioMedia? = null
+
+    /**
+     * How many capture-capable sound devices the platform reports, as seen the last time
+     * the device list was enumerated on the PJSIP thread. A phone that exposes a single
+     * input gains nothing from re-opening the same device, so the mic repair ladder skips
+     * its alternate-device rung there and reaches the in-app capture fallback sooner.
+     */
+    @Volatile
+    var captureInputCount: Int = 1
+        private set
+
+    val hasAlternateCaptureDevice: Boolean
+        get() = captureInputCount > 1
 
     /**
      * True while Voxa's own recorder playlist feeds the call. The device capture must
