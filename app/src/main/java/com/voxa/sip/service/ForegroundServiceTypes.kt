@@ -48,4 +48,11 @@ object ForegroundServiceTypes {
 
     /** True when the given type set allows background microphone capture. */
     fun allowsMicrophone(type: Int): Boolean = (type and TYPE_MICROPHONE) != 0
+
+    /**
+     * A foreground-type promotion the platform refuses must not take a live call with it:
+     * while a call is up the service keeps running and retries an untyped promotion. With
+     * no call there is nothing to protect, so the service stops as before.
+     */
+    fun shouldStopAfterForegroundFailure(callInProgress: Boolean): Boolean = !callInProgress
 }

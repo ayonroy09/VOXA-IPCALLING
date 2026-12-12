@@ -192,6 +192,23 @@ object SipEngine {
     )
     val registrationEvents: SharedFlow<RegistrationEvent> = _registrationEvents.asSharedFlow()
 
+    /** Accounts whose last reported registration state was REGISTERED. */
+    private val registeredAccounts: MutableSet<String> =
+        java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    /** True when this account's most recent REGISTER succeeded. */
+    fun isAccountRegistered(accountId: String): Boolean = registeredAccounts.contains(accountId)
+
+    /** Records the registration state and forwards it to [registrationEvents] consumers. */
+    internal fun publishRegistrationEvent(event: RegistrationEvent) {
+        if (event.status == RegStatus.REGISTERED) {
+            registeredAccounts.add(event.accountId)
+        } else {
+            registeredAccounts.remove(event.accountId)
+        }
+        _registrationEvents.tryEmit(event)
+    }
+
     @Volatile
     var onIncomingCall: ((CallSession) -> Unit)? = null
     @Volatile
@@ -800,7 +817,7 @@ object SipEngine {
                 callMap = callMap,
                 accountConfigs = accountConfigs,
                 _callSession = _callSession,
-                _registrationEvents = _registrationEvents,
+                publishRegistration = ::publishRegistrationEvent,
                 onIncomingCall = onIncomingCall,
                 log = ::log
             )
@@ -835,7 +852,7 @@ object SipEngine {
             }
         } catch (e: Throwable) {
             log("addAccount failed: ${e.message}", true)
-            _registrationEvents.tryEmit(
+            publishRegistrationEvent(
                 RegistrationEvent(account.id, RegStatus.ERROR, 0, e.message ?: "Account setup failed")
             )
             return false
@@ -849,6 +866,7 @@ object SipEngine {
                 deleteAccountNative(accountMap[accountId])
                 accountMap.remove(accountId)
                 accountConfigs.remove(accountId)
+                registeredAccounts.remove(accountId)
             }
             log("Account removed: $accountId")
         } catch (e: Throwable) {
@@ -915,6 +933,7 @@ object SipEngine {
             }
         }
         accountMap.clear()
+        registeredAccounts.clear()
 
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val boundToNetwork = try {
@@ -2098,6 +2117,7 @@ object SipEngine {
                 logWriter = null
 
                 registeredThreads.clear()
+                registeredAccounts.clear()
 
                 if (::audioManager.isInitialized) {
                     audioManager.mode = AudioManager.MODE_NORMAL

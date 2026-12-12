@@ -8,6 +8,7 @@ import com.voxa.sip.data.model.RedirectionBehavior
 import com.voxa.sip.data.model.Transport
 import com.voxa.sip.service.CallEncryptionHelper
 import com.voxa.sip.service.CallRedirectionPolicy
+import com.voxa.sip.service.SystemDialerDialPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -130,5 +131,30 @@ class PureJvmEdgeCasesTest {
         )
         assertEquals(EncryptionLevel.UNENCRYPTED, unencrypted.encryptionLevel)
         assertEquals("UDP", unencrypted.transportLabel)
+    }
+
+    @Test
+    fun `system dialer holds the call until the account is registered`() {
+        // Cold start from Google Phone: the account is still REGISTERING, dialing fails and
+        // the user had to dial twice. The gate now waits (bounded) instead of dialing blind.
+        assertTrue(SystemDialerDialPolicy.shouldWaitForRegistration(true, registered = false, waitedMs = 0))
+        assertTrue(SystemDialerDialPolicy.shouldWaitForRegistration(true, registered = false, waitedMs = 2_400))
+        assertFalse(SystemDialerDialPolicy.shouldWaitForRegistration(true, registered = true, waitedMs = 0))
+        assertFalse(
+            SystemDialerDialPolicy.shouldWaitForRegistration(
+                true, registered = false, waitedMs = 2_500
+            )
+        )
+        // In-app dialing keeps the engine warm and is never delayed.
+        assertFalse(SystemDialerDialPolicy.shouldWaitForRegistration(false, registered = false, waitedMs = 0))
+    }
+
+    @Test
+    fun `failed dial is retried exactly once`() {
+        assertTrue(SystemDialerDialPolicy.shouldRetryDial(0, makeCallSucceeded = false))
+        assertFalse(SystemDialerDialPolicy.shouldRetryDial(1, makeCallSucceeded = false))
+        assertFalse(SystemDialerDialPolicy.shouldRetryDial(0, makeCallSucceeded = true))
+        assertFalse(SystemDialerDialPolicy.shouldRetryDial(1, makeCallSucceeded = true))
+        assertEquals(2, SystemDialerDialPolicy.MAX_DIAL_ATTEMPTS)
     }
 }

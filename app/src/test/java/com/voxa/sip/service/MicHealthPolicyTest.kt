@@ -1,6 +1,8 @@
 package com.voxa.sip.service
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MicHealthPolicyTest {
@@ -88,5 +90,61 @@ class MicHealthPolicyTest {
     fun `unconfirmed call is never repaired`() {
         val d = decide(confirmed = false, capture = 0L, silentSamples = 99)
         assertEquals(MicHealthPolicy.ACTION_NONE, d.action)
+    }
+
+    @Test
+    fun `system dialer call is repaired when the capture was never proven alive`() {
+        // v4.7.1 skipped every rung for Google Phone calls, so a call where Telecom took
+        // the input after CONNECT stayed silent at the far end with no recovery.
+        assertTrue(MicHealthPolicy.shouldRepairSystemDialerCall(isSystemDialerManaged = true, micProvenAlive = false))
+        assertFalse(MicHealthPolicy.shouldRepairSystemDialerCall(isSystemDialerManaged = true, micProvenAlive = true))
+        assertTrue(MicHealthPolicy.shouldRepairSystemDialerCall(isSystemDialerManaged = false, micProvenAlive = true))
+        assertTrue(MicHealthPolicy.shouldRepairSystemDialerCall(isSystemDialerManaged = false, micProvenAlive = false))
+    }
+
+    @Test
+    fun `os microphone mute is cleared unless the user muted the call`() {
+        assertTrue(MicHealthPolicy.shouldClearOsMicMute(userMuted = false, osMicMuted = true))
+        assertFalse(MicHealthPolicy.shouldClearOsMicMute(userMuted = true, osMicMuted = true))
+        assertFalse(MicHealthPolicy.shouldClearOsMicMute(userMuted = false, osMicMuted = false))
+    }
+
+    @Test
+    fun `communication device is re-selected on managed calls without fighting the route`() {
+        // Earpiece route on a Google Phone call: re-selecting the device is what rebuilds
+        // the communication session and hands the microphone back.
+        assertTrue(
+            MicHealthPolicy.shouldRerouteCommunicationDevice(
+                forceReroute = true, isSystemDialerManaged = true,
+                currentDevicePresent = true, onSpeakerOrBluetooth = false
+            )
+        )
+        // A speaker or Bluetooth route is the user's own choice: leave it alone.
+        assertFalse(
+            MicHealthPolicy.shouldRerouteCommunicationDevice(
+                forceReroute = true, isSystemDialerManaged = true,
+                currentDevicePresent = true, onSpeakerOrBluetooth = true
+            )
+        )
+        // No forced reroute and a device present: nothing to do.
+        assertFalse(
+            MicHealthPolicy.shouldRerouteCommunicationDevice(
+                forceReroute = false, isSystemDialerManaged = true,
+                currentDevicePresent = true, onSpeakerOrBluetooth = false
+            )
+        )
+        // In-app call: unchanged behaviour.
+        assertTrue(
+            MicHealthPolicy.shouldRerouteCommunicationDevice(
+                forceReroute = true, isSystemDialerManaged = false,
+                currentDevicePresent = true, onSpeakerOrBluetooth = true
+            )
+        )
+    }
+
+    @Test
+    fun `communication device is picked when Telecom left no route`() {
+        assertTrue(MicHealthPolicy.shouldPickCommunicationDevice(currentDevicePresent = false))
+        assertFalse(MicHealthPolicy.shouldPickCommunicationDevice(currentDevicePresent = true))
     }
 }

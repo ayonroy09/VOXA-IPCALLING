@@ -223,13 +223,42 @@ class SipConnectionService : ConnectionService() {
                     return@launch
                 }
 
+                // Telecom can start this service from a cold process, so the account is often
+                // still REGISTERING when the INVITE is requested. Dialing then fails and the
+                // user has to redial, so hold the call briefly instead of dialing blind.
+                var waitedForReg = 0L
+                while (
+                    SystemDialerDialPolicy.shouldWaitForRegistration(
+                        isSystemDialerManaged = isSystemManaged,
+                        registered = SipEngine.isAccountRegistered(chosenAccount.id),
+                        waitedMs = waitedForReg
+                    )
+                ) {
+                    if (connection.isDestroyed) return@launch
+                    if (waitedForReg == 500L && !SipEngine.accountMap.containsKey(chosenAccount.id)) {
+                        SipEngine.addAccount(chosenAccount)
+                    }
+                    delay(SystemDialerDialPolicy.REGISTRATION_POLL_MS)
+                    waitedForReg += SystemDialerDialPolicy.REGISTRATION_POLL_MS
+                }
+
                 val dialUri = SipEngine.formatDialUri(rawNumber, chosenAccount)
-                val success = SipEngine.makeCall(
-                    accountId = chosenAccount.id,
-                    destination = dialUri,
-                    remoteDisplayName = displayName,
-                    isSystemDialerManaged = isSystemManaged
-                )
+                var attempt = 0
+                var success = false
+                while (true) {
+                    success = SipEngine.makeCall(
+                        accountId = chosenAccount.id,
+                        destination = dialUri,
+                        remoteDisplayName = displayName,
+                        isSystemDialerManaged = isSystemManaged
+                    )
+                    if (!SystemDialerDialPolicy.shouldRetryDial(attempt, success)) break
+                    attempt++
+                    Log.w(TAG, "makeCall failed for $dialUri (attempt ${attempt + 1}/" +
+                        "${SystemDialerDialPolicy.MAX_DIAL_ATTEMPTS}); retrying")
+                    if (connection.isDestroyed) break
+                    delay(SystemDialerDialPolicy.RETRY_DELAY_MS)
+                }
 
                 val postSession = SipEngine.callSession.value
                 if (connection.isDestroyed) {

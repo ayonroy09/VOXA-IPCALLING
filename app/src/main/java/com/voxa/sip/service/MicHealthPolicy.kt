@@ -65,4 +65,43 @@ internal object MicHealthPolicy {
                 Decision(ACTION_GIVE_UP, "mic silent after all repairs")
         }
     }
+
+    /**
+     * True when a Google Phone / Telecom managed call may run the repair ladder.
+     *
+     * Skipping every rung for those calls left the far end silent with no recovery: after
+     * CONNECT Telecom can take the input, and nothing else hands it back.
+     */
+    fun shouldRepairSystemDialerCall(isSystemDialerManaged: Boolean, micProvenAlive: Boolean): Boolean =
+        !isSystemDialerManaged || !micProvenAlive
+
+    /**
+     * An OS-level microphone mute silences TX even when the user never muted the call, so
+     * it has to be cleared regardless of who owns the call UI.
+     */
+    fun shouldClearOsMicMute(userMuted: Boolean, osMicMuted: Boolean): Boolean =
+        !userMuted && osMicMuted
+
+    /**
+     * Re-selecting the communication device makes the framework rebuild the communication
+     * session, which hands the microphone back after the telephony HAL held it. A live
+     * speaker/Bluetooth route is the user's own choice and is left alone.
+     */
+    fun shouldRerouteCommunicationDevice(
+        forceReroute: Boolean,
+        isSystemDialerManaged: Boolean,
+        currentDevicePresent: Boolean,
+        onSpeakerOrBluetooth: Boolean
+    ): Boolean = when {
+        !forceReroute -> false
+        !isSystemDialerManaged -> currentDevicePresent
+        else -> currentDevicePresent && !onSpeakerOrBluetooth
+    }
+
+    /**
+     * Telecom does not always give the process a route — Voxa sets MODE_IN_COMMUNICATION
+     * without a device, so the framework keeps whatever the telephony HAL had. Selecting
+     * one hands the input back.
+     */
+    fun shouldPickCommunicationDevice(currentDevicePresent: Boolean): Boolean = !currentDevicePresent
 }

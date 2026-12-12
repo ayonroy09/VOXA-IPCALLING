@@ -63,18 +63,25 @@ class SipCallDelegate(
             try {
                 val session = _callSession.value
                 val drifted = audioManager.mode != AudioManager.MODE_IN_COMMUNICATION
-                val systemDialerOwnsLiveMic = session?.isSystemDialerManaged == true && micProvenAlive
-                if (drifted && !systemDialerOwnsLiveMic) {
+                val canRepair = MicHealthPolicy.shouldRepairSystemDialerCall(
+                    isSystemDialerManaged = session?.isSystemDialerManaged == true,
+                    micProvenAlive = micProvenAlive
+                )
+                if (drifted && canRepair) {
                     log("AUDIO WATCHDOG: mode was ${audioManager.mode}, reclaiming VoIP capture path", false)
                     SipEngine.audioRouter?.reclaimVoipCapture()
                 }
-                if (audioManager.isMicrophoneMute && session?.isMuted != true && session?.isSystemDialerManaged != true) {
+                if (MicHealthPolicy.shouldClearOsMicMute(
+                        userMuted = session?.isMuted == true,
+                        osMicMuted = audioManager.isMicrophoneMute
+                    )
+                ) {
                     audioManager.isMicrophoneMute = false
                     log("AUDIO WATCHDOG: cleared microphone mute", false)
                 }
                 val liveCallId = session?.callId ?: -1
                 val now = SystemClock.elapsedRealtime()
-                if (drifted && !systemDialerOwnsLiveMic && liveCallId >= 0 &&
+                if (drifted && canRepair && liveCallId >= 0 &&
                     micReclaims < MicHealthPolicy.MAX_REPAIRS_PER_CALL &&
                     now - lastReclaimAtMs > 3_000L
                 ) {
@@ -108,7 +115,7 @@ class SipCallDelegate(
             audioManager.mode = AudioManager.MODE_NORMAL
         }
         mainHandler.postDelayed({
-            SipEngine.audioRouter?.reclaimVoipCapture(forceReroute = !isSystemManaged)
+            SipEngine.audioRouter?.reclaimVoipCapture(forceReroute = true)
             SipEngine.repairCallAudio(callId, alternateCaptureDevice = alternateDevice) { outcome ->
                 log("$tag: $outcome", false)
             }
@@ -127,12 +134,13 @@ class SipCallDelegate(
      * Rebuilds the capture path once if four seconds after CONFIRMED the microphone has
      * never reported any signal. Purely level-driven detection cannot fire when the OS
      * silences a working capture via platform noise suppression, so this guarantees the
-     * input is re-opened at least once per call before the ladder gives up.
-     * Skips system-dialer calls so Google Phone's active route isn't torn down while quiet.
+     * input is re-opened at least once per call before the ladder gives up. Google Phone
+     * calls are included: after CONNECT Telecom can take the input, and this rebuild is
+     * what hands it back.
      */
     private fun ensureMicPathRebuilt(callId: Int) {
         val live = _callSession.value ?: return
-        if (live.callId != callId || live.state != CallState.CONFIRMED || live.isMuted || live.isSystemDialerManaged) return
+        if (live.callId != callId || live.state != CallState.CONFIRMED || live.isMuted) return
         if (micProvenAlive || micRepairsDone > 0 || micReclaims > 0) return
         micReclaims++
         // Count the rebuild as the first rung so the level-driven ladder does not

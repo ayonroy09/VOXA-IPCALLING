@@ -56,4 +56,11 @@ class ForegroundServiceTypesTest {
         assertEquals(1073741824, ForegroundServiceTypes.TYPE_SPECIAL_USE)
         assertEquals(4096, ForegroundServiceTypes.TYPE_DATA_SYNC)
     }
+
+    @Test
+    fun refusedForegroundTypeKeepsTheServiceWhileACallIsUp() {
+        // A refused type promotion used to stopSelf(), which killed the live call with it.
+        assertFalse(ForegroundServiceTypes.shouldStopAfterForegroundFailure(callInProgress = true))
+        assertTrue(ForegroundServiceTypes.shouldStopAfterForegroundFailure(callInProgress = false))
+    }
 }

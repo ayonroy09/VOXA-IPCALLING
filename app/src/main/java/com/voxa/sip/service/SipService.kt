@@ -1036,6 +1036,40 @@ class SipService : Service() {
             }
         } catch (e: Throwable) {
             Log.e("SipService", "startServiceForeground failed", e)
+            val session = SipEngine.callSession.value
+            val callInProgress = assumeActiveCall ||
+                (session != null && session.state != CallState.DISCONNECTED)
+            if (!ForegroundServiceTypes.shouldStopAfterForegroundFailure(callInProgress)) {
+                // Killing the service here also kills the live call, and with it the SIP
+                // dialog and the far-end audio. Degrade to the non-while-in-use phoneCall
+                // type (a call really is up) so the process survives the refused promotion.
+                try {
+                    val notification = buildServiceNotification(this)
+                    val fallbackType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        ForegroundServiceTypes.TYPE_PHONE_CALL
+                    } else {
+                        0
+                    }
+                    if (fallbackType != 0) {
+                        androidx.core.app.ServiceCompat.startForeground(
+                            this,
+                            NOTIF_ID_SERVICE,
+                            notification,
+                            fallbackType
+                        )
+                    } else {
+                        startForeground(NOTIF_ID_SERVICE, notification)
+                    }
+                    lastForegroundType = fallbackType
+                    Log.w(
+                        "SipService",
+                        "Fell back to a phoneCall foreground promotion to keep the call alive"
+                    )
+                    return
+                } catch (fallbackError: Throwable) {
+                    Log.e("SipService", "Untyped foreground fallback failed", fallbackError)
+                }
+            }
             // Never stay alive as a service started via startForegroundService()
             // without having promoted itself to foreground. The system would kill
             // the whole process anyway via ForegroundServiceDidNotStartInTimeException.

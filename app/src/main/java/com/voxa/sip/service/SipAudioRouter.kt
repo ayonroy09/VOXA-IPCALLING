@@ -77,14 +77,21 @@ class SipAudioRouter(
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val current = audioManager.communicationDevice
-            if (forceReroute && current != null && !session.isSystemDialerManaged) {
+            val onSpeakerOrBluetooth = session.isSpeaker || isBluetoothConnected()
+            if (MicHealthPolicy.shouldRerouteCommunicationDevice(
+                    forceReroute = forceReroute,
+                    isSystemDialerManaged = session.isSystemDialerManaged,
+                    currentDevicePresent = current != null,
+                    onSpeakerOrBluetooth = onSpeakerOrBluetooth
+                )
+            ) {
                 // Re-selecting the device makes the framework rebuild the communication
                 // session, which is what hands the input back after the telephony HAL
-                // held it. Preserve Telecom's active route when Google Phone owns the call.
+                // held it. A speaker/Bluetooth route chosen by the user is left alone.
                 audioManager.clearCommunicationDevice()
-                audioManager.setCommunicationDevice(current)
+                current?.let { audioManager.setCommunicationDevice(it) }
                 changed = true
-            } else if (current == null && !session.isSystemDialerManaged) {
+            } else if (MicHealthPolicy.shouldPickCommunicationDevice(current != null)) {
                 val available = audioManager.availableCommunicationDevices
                 val btDevice = if (isBluetoothConnected()) {
                     available.find { it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO }

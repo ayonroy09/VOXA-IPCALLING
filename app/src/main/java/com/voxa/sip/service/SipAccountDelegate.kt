@@ -8,7 +8,6 @@ import com.voxa.sip.data.model.CallState
 import com.voxa.sip.data.model.RegStatus
 import com.voxa.sip.data.model.RegistrationEvent
 import org.pjsip.pjsua2.*
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -20,7 +19,7 @@ class SipAccountDelegate(
     private val callMap: MutableMap<Int, SipCallDelegate>,
     private val accountConfigs: MutableMap<String, com.voxa.sip.data.model.SipAccount>,
     private val _callSession: MutableStateFlow<CallSession?>,
-    private val _registrationEvents: MutableSharedFlow<RegistrationEvent>,
+    private val publishRegistration: (RegistrationEvent) -> Unit,
     private val onIncomingCall: ((CallSession) -> Unit)?,
     private val log: (String, Boolean) -> Unit
 ) : Account() {
@@ -71,7 +70,7 @@ class SipAccountDelegate(
                     else -> RegStatus.UNREGISTERED
                 }
                 log("REG_UPDATE: Account $accountId -> $status (code=$statusCode, reason=$reasonText)", false)
-                _registrationEvents.tryEmit(RegistrationEvent(accountId, status, statusCode, reasonText))
+                publishRegistration(RegistrationEvent(accountId, status, statusCode, reasonText))
             } catch (e: Throwable) {
                 log("onRegState failed for account $accountId: ${e.message}", true)
             }
