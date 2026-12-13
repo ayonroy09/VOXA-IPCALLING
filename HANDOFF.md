@@ -1,7 +1,24 @@
-# Voxa v4.7.1 — Agent Handoff Summary
+# Voxa v4.7.6 — Agent Handoff Summary
 
-**Last Verified Build:** `:app:testDebugUnitTest` (69/69 tests, 0 failures), `:app:assembleDebug`, `:app:lintDebug` — exit 0
-**Package / Version:** `com.voxa.sip` — `versionCode 471`, `versionName "4.7.1"`
+**Last Verified Build:** `:app:testDebugUnitTest` (85/85 tests, 0 failures), `:app:assembleDebug`, `:app:lintDebug` — exit 0
+**Package / Version:** `com.voxa.sip` — `versionCode 476`, `versionName "4.7.6"`
+
+---
+
+## Session: Forensic Regression Recovery (4.6.1 → 4.7.5) → 4.7.6 (2026-12-13)
+
+Identified and resolved the root causes behind all post-4.6.1 regressions (`v4.7.0`–`v4.7.5`) affecting outgoing/incoming TX audio, Google Dialer (`SYSTEM_DIALER`) calls, and mid-call/dial drops:
+
+- **Root Cause 1 — Invalid Foreground Service Bitmasks (`ForegroundServiceTypes.kt`, `SipService.kt`):**
+  - `ForegroundServiceTypes` defined `TYPE_PHONE_CALL = 16` (`CONNECTED_DEVICE`) and `TYPE_DATA_SYNC = 4096`, whereas `android.content.pm.ServiceInfo` requires `FOREGROUND_SERVICE_TYPE_PHONE_CALL = 4` and `FOREGROUND_SERVICE_TYPE_DATA_SYNC = 1` (manifest declares `0x40000085` = `SPECIAL_USE | MICROPHONE | PHONE_CALL | DATA_SYNC`).
+  - Once `v4.7.0` removed the 2-arg `startForeground` fallback on API 34+, every call promotion to `144` (`16 | 128`) or fallback to `16` threw `IllegalArgumentException` — triggering `stopSelf()` mid-dial or stranding `SipService` on `TYPE_SPECIAL_USE` without `TYPE_MICROPHONE` (Android OS silenced capture to faint noise floor).
+  - Fixed constants (`TYPE_DATA_SYNC = 1`, `TYPE_PHONE_CALL = 4`, `TYPE_MICROPHONE = 128`, `TYPE_SPECIAL_USE = 1073741824`), added `activeCallFallbackType()`, added synchronous `SipService.ensureActiveCallForegroundNow()` called before `makeCall`/`answerCall`/`forceAudioDevicesForCall`/`onCallMediaStateLocked`, deferred eager `startForeground()` on background `startService()` boot/keepalive wakes (`SipKeepAliveReceiver.startKeepAliveFromBackground`), seeded initial NAT/audio/power settings prior to `registerAccountsFromDataStore()`, and skipped retry account re-adds while a call is active.
+- **Root Cause 2 — Destructive Mic-Health Watchdog on Quiet Audio & Google Phone (`MicHealthPolicy.kt`, `SipCallDelegate.kt`, `SipAudioRouter.kt`):**
+  - `v4.7.5` required `captureLevel >= 60` while ignoring `outgoingLevel > 0` and tore down `communicationDevice` even on `SYSTEM_DIALER` calls. Quiet listening pauses (`capture=1..59`) triggered `clearCommunicationDevice()`, `setCaptureDev(-1)`, alternate input switching, and dual-`AudioRecord` `LiveCapturePort` contention.
+  - Restored `isMicAlive` so live signal (`captureLevel >= 60 || (!inAppCaptureActive && captureLevel > 0 && outgoingLevel > 0)`) keeps healthy calls undisturbed, disabled `clearCommunicationDevice()`/`shouldPickCommunicationDevice()` for `isSystemDialerManaged` calls, gated 4s `ensureMicPathRebuilt()` on `SYSTEM_DIALER` to mode drift, restored 2.1s sampling cadence, and added atomic `disconnectCleanedUp` guard so `onCallTsxState` never double-cleans after `onCallState`.
+- **Root Cause 3 — Telecom Dial & Engine Thread Races (`SipConnectionService.kt`, `SipEngine.kt`):**
+  - Marked `beginPendingDial()` before `SipService.prepareForCallAudio()`, avoided redundant `SipService.start()` and triple `addAccount()` calls inside `onCreateOutgoingConnection()`, normalized formatting in duplicate-call destination comparison (`normalizeDialMatchKey()`), guarded `updatePowerAndPushSettings()`/`updateGlobalNatSettings()`/`reconnectOnNetworkChangeOnThread()` against active connections or pending dials, incremented `engineGeneration` in `addAccountOnPjsipThread` self-heal, synchronized `ensurePjsipThread()`/`stopPjsipThread()` with `threadLock`, and moved `LiveCapturePort.stop()` join outside `pjsipLock`.
+- **Tests (`ForegroundServiceTypesTest.kt`, `MicHealthPolicyTest.kt`):** Updated assertions for real `ServiceInfo` bitmasks (with explicit guards against `16` and `4096`) and non-disruptive mic/Telecom policies (**85/85 passing across 10 suites**).
 
 ---
 

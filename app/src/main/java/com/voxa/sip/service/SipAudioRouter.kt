@@ -91,7 +91,11 @@ class SipAudioRouter(
                 audioManager.clearCommunicationDevice()
                 current?.let { audioManager.setCommunicationDevice(it) }
                 changed = true
-            } else if (MicHealthPolicy.shouldPickCommunicationDevice(current != null)) {
+            } else if (MicHealthPolicy.shouldPickCommunicationDevice(
+                    currentDevicePresent = current != null,
+                    isSystemDialerManaged = session.isSystemDialerManaged
+                )
+            ) {
                 val available = audioManager.availableCommunicationDevices
                 val btDevice = if (isBluetoothConnected()) {
                     available.find { it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO }

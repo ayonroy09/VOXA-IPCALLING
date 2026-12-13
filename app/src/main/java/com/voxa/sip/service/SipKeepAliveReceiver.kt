@@ -14,10 +14,7 @@ class SipKeepAliveReceiver : BroadcastReceiver() {
         if (intent.action != SipPushManager.ACTION_KEEPALIVE_ALARM) return
         Log.d("SipKeepAlive", "Heartbeat alarm fired — checking SIP registration")
         try {
-            val svcIntent = Intent(context, SipService::class.java).apply {
-                action = SipPushManager.ACTION_KEEPALIVE_ALARM
-            }
-            context.startService(svcIntent)
+            SipService.startKeepAliveFromBackground(context)
         } catch (e: Throwable) {
             // If Android blocks background startService (process was killed in Doze),
             // silently skip — no crash.

@@ -51,10 +51,17 @@ class ForegroundServiceTypesTest {
 
     @Test
     fun microphoneBitIsServiceInfoValue() {
+        // Exact android.content.pm.ServiceInfo constants (manifest = 0x40000085).
+        assertEquals(1, ForegroundServiceTypes.TYPE_DATA_SYNC)
+        assertEquals(4, ForegroundServiceTypes.TYPE_PHONE_CALL)
         assertEquals(128, ForegroundServiceTypes.TYPE_MICROPHONE)
-        assertEquals(16, ForegroundServiceTypes.TYPE_PHONE_CALL)
         assertEquals(1073741824, ForegroundServiceTypes.TYPE_SPECIAL_USE)
-        assertEquals(4096, ForegroundServiceTypes.TYPE_DATA_SYNC)
+        assertEquals(132, ForegroundServiceTypes.activeCallType(34))
+        assertEquals(4, ForegroundServiceTypes.activeCallFallbackType(34))
+        assertEquals(1, ForegroundServiceTypes.idleType(33))
+        // Guard against legacy confusion with CONNECTED_DEVICE (16) or undeclared 4096.
+        assertEquals(0, ForegroundServiceTypes.activeCallType(34) and 16)
+        assertEquals(0, ForegroundServiceTypes.idleType(33) and 4096)
     }
 
     @Test

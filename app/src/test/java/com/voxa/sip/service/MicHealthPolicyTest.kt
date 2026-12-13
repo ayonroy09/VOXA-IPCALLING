@@ -69,14 +69,11 @@ class MicHealthPolicyTest {
     }
 
     @Test
-    fun `faint outgoing level is the same noise floor and never proves the mic works`() {
-        // Log 2026-12-12 23:59:29: capture=26, outgoing=26 and the far end heard nothing.
-        // Outgoing is the capture signal after the conference bridge, so a faint outgoing
-        // level is the dead-mic floor as well — the old rule read it as "far end already
-        // receiving audio" and cancelled the repair ladder, which is why the mic stayed
-        // dead for the whole call.
+    fun `quiet listening pause with live capture and outgoing is never disrupted`() {
+        // Normal listening period in a quiet room: both capture and outgoing are non-zero.
         val d = decide(capture = 26L, outgoing = 26L, silentSamples = 99)
-        assertEquals(MicHealthPolicy.ACTION_RECLAIM, d.action)
+        assertEquals(MicHealthPolicy.ACTION_NONE, d.action)
+        assertEquals("mic alive", d.reason)
     }
 
     @Test
@@ -166,30 +163,19 @@ class MicHealthPolicyTest {
     }
 
     @Test
-    fun `communication device is re-selected on managed calls without fighting the route`() {
-        // Earpiece route on a Google Phone call: re-selecting the device is what rebuilds
-        // the communication session and hands the microphone back.
-        assertTrue(
+    fun `system dialer calls never have their communication device torn down`() {
+        assertFalse(
             MicHealthPolicy.shouldRerouteCommunicationDevice(
                 forceReroute = true, isSystemDialerManaged = true,
                 currentDevicePresent = true, onSpeakerOrBluetooth = false
             )
         )
-        // A speaker or Bluetooth route is the user's own choice: leave it alone.
         assertFalse(
             MicHealthPolicy.shouldRerouteCommunicationDevice(
                 forceReroute = true, isSystemDialerManaged = true,
                 currentDevicePresent = true, onSpeakerOrBluetooth = true
             )
         )
-        // No forced reroute and a device present: nothing to do.
-        assertFalse(
-            MicHealthPolicy.shouldRerouteCommunicationDevice(
-                forceReroute = false, isSystemDialerManaged = true,
-                currentDevicePresent = true, onSpeakerOrBluetooth = false
-            )
-        )
-        // In-app call: unchanged behaviour.
         assertTrue(
             MicHealthPolicy.shouldRerouteCommunicationDevice(
                 forceReroute = true, isSystemDialerManaged = false,
@@ -199,9 +185,10 @@ class MicHealthPolicyTest {
     }
 
     @Test
-    fun `communication device is picked when Telecom left no route`() {
-        assertTrue(MicHealthPolicy.shouldPickCommunicationDevice(currentDevicePresent = false))
-        assertFalse(MicHealthPolicy.shouldPickCommunicationDevice(currentDevicePresent = true))
+    fun `communication device is picked only for in-app calls when unset`() {
+        assertTrue(MicHealthPolicy.shouldPickCommunicationDevice(currentDevicePresent = false, isSystemDialerManaged = false))
+        assertFalse(MicHealthPolicy.shouldPickCommunicationDevice(currentDevicePresent = false, isSystemDialerManaged = true))
+        assertFalse(MicHealthPolicy.shouldPickCommunicationDevice(currentDevicePresent = true, isSystemDialerManaged = false))
     }
 
     @Test

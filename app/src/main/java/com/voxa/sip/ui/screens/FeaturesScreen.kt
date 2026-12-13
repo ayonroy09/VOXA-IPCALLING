@@ -87,9 +87,9 @@ fun FeaturesScreen(
 
     val features = listOf(
         FeatureGuideItem(
-            title = "Google Phone Voice & Call-Drop Hotfix",
-            badge = "New in 4.7.1",
-            description = "Restored two-way voice in Google Phone by preserving microphone FGS permissions while ringing/answering, preventing forced software EC/NS from muting mics by default, protecting active calls from listener restarts, and enabling Hold controls cleanly.",
+            title = "Voice & Google Phone Reliability Fix",
+            badge = "New in 4.7.6",
+            description = "Fixed Android 14+ foreground service types so microphone capture stays active on Google Phone and in-app calls, prevented quiet listening pauses from restarting healthy mic streams, and eliminated cold-start Telecom registration and teardown races.",
             icon = Icons.Default.PauseCircle,
             accent = VoxaEmerald,
             actionLabel = "Open All Settings",

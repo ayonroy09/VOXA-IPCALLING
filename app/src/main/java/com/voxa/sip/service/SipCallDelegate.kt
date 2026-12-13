@@ -32,6 +32,7 @@ class SipCallDelegate(
 
     private var _isDeleteScheduled = false
     private val isNativelyDeleted = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val disconnectCleanedUp = java.util.concurrent.atomic.AtomicBoolean(false)
     private var ecEnforcedForCallId = -1
     private var mediaDumpScheduled = false
     private var audioWatchdogActive = false
@@ -93,10 +94,9 @@ class SipCallDelegate(
                     reclaimAndReopen(liveCallId, alternateDevice = false, tag = "MIC RECLAIM #$micReclaims")
                 }
                 watchdogTicks++
-                // Every second tick (1.4s): the level samples decide how fast the repair
-                // ladder reaches the in-app capture fallback, and a dead capture path never
-                // recovers on its own.
-                if (session != null && session.state == CallState.CONFIRMED && watchdogTicks % 2 == 0) {
+                // Every third tick (~2.1s): avoids hammering active streams while still
+                // catching true digital silence / mode theft quickly.
+                if (session != null && session.state == CallState.CONFIRMED && watchdogTicks % 3 == 0) {
                     checkMicHealth(session)
                 }
             } catch (e: Throwable) {
@@ -118,7 +118,7 @@ class SipCallDelegate(
             audioManager.mode = AudioManager.MODE_NORMAL
         }
         mainHandler.postDelayed({
-            SipEngine.audioRouter?.reclaimVoipCapture(forceReroute = true)
+            SipEngine.audioRouter?.reclaimVoipCapture(forceReroute = !isSystemManaged)
             SipEngine.repairCallAudio(callId, alternateCaptureDevice = alternateDevice) { outcome ->
                 log("$tag: $outcome", false)
             }
@@ -144,6 +144,7 @@ class SipCallDelegate(
     private fun ensureMicPathRebuilt(callId: Int) {
         val live = _callSession.value ?: return
         if (live.callId != callId || live.state != CallState.CONFIRMED || live.isMuted) return
+        if (live.isSystemDialerManaged && audioManager.mode == AudioManager.MODE_IN_COMMUNICATION) return
         if (micProvenAlive || micRepairsDone > 0 || micReclaims > 0) return
         micReclaims++
         // Count the rebuild as the first rung so the level-driven ladder does not
@@ -576,6 +577,8 @@ class SipCallDelegate(
                         //
                         // No EC call here: pjsua2's setEcOptions(0, 0) does not adjust a
                         // tail, it turns the platform AcousticEchoCanceler off.
+                        // Ensure mic-typed foreground promotion is active BEFORE reopening PJSIP AudioRecord
+                        SipService.ensureActiveCallForegroundNow()
                         SipEngine.forceAudioDevicesForCall()
                         SipEngine.reconnectAudioPathForCall(currentCallId)
                         confirmedAtMs = SystemClock.elapsedRealtime()
@@ -664,6 +667,7 @@ class SipCallDelegate(
         statusReason: String?,
         sourceTag: String
     ) {
+        if (!disconnectCleanedUp.compareAndSet(false, true)) return
         stopAudioWatchdog()
         SipEngine.stopInAppCaptureFallbackStatic()
         SipAudioController.clearPendingDtmf()
@@ -764,6 +768,7 @@ class SipCallDelegate(
             }
 
             try {
+                SipService.ensureActiveCallForegroundNow()
                 if (audioManager.mode != AudioManager.MODE_IN_COMMUNICATION) {
                     audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
                 }

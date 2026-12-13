@@ -50,6 +50,7 @@ object SipEngine {
     // thread; every public API (makeCall, answerCall, hangupCall, mute, volume,
     // DTMF, hold, recording, device/EC forced setup) is queued here too.
     // ------------------------------------------------------------------
+    private val threadLock = Any()
     private var pjsipThread: HandlerThread? = null
     private var pjsipHandler: Handler? = null
     private val pjsipOps = java.util.concurrent.atomic.AtomicLong(0)
@@ -122,26 +123,30 @@ object SipEngine {
     }
 
     private fun ensurePjsipThread() {
-        if (pjsipThread != null && pjsipThread?.isAlive == true && pjsipHandler != null) return
-        val t = HandlerThread("PjsipThread").apply { start() }
-        pjsipThread = t
-        pjsipHandler = Handler(t.looper)
-        // Post registration so the constant thread the worker sees is this one.
-        Handler(t.looper).post {
-            registerCurrentThreadEx()
-            log("PJSIP app thread ready: ${Thread.currentThread().name}", false)
+        synchronized(threadLock) {
+            if (pjsipThread != null && pjsipThread?.isAlive == true && pjsipHandler != null) return
+            val t = HandlerThread("PjsipThread").apply { start() }
+            pjsipThread = t
+            pjsipHandler = Handler(t.looper)
+            // Post registration so the constant thread the worker sees is this one.
+            Handler(t.looper).post {
+                registerCurrentThreadEx()
+                log("PJSIP app thread ready: ${Thread.currentThread().name}", false)
+            }
         }
     }
 
     private fun stopPjsipThread() {
-        try {
-            pjsipHandler?.removeCallbacksAndMessages(null)
-        } catch (_: Throwable) {}
-        try {
-            pjsipThread?.quitSafely()
-        } catch (_: Throwable) {}
-        pjsipThread = null
-        pjsipHandler = null
+        synchronized(threadLock) {
+            try {
+                pjsipHandler?.removeCallbacksAndMessages(null)
+            } catch (_: Throwable) {}
+            try {
+                pjsipThread?.quitSafely()
+            } catch (_: Throwable) {}
+            pjsipThread = null
+            pjsipHandler = null
+        }
     }
 
     @Volatile
@@ -334,7 +339,9 @@ object SipEngine {
         if (!changed) return
         log("Power/Push settings updated: profile=$profile, rfc8599Push=${newParams.isNotBlank()}", false)
         val fresh = accountConfigs.values.toList()
-        if (fresh.isNotEmpty() && callMap.isEmpty() && _callSession.value == null) {
+        if (fresh.isNotEmpty() && callMap.isEmpty() && _callSession.value == null &&
+            !SipConnectionService.hasLiveConnections() && !SipConnectionService.hasPendingDial()
+        ) {
             runOnPjsipThread {
                 fresh.forEach { reAddAccountIfNeeded(it) }
             }
@@ -367,8 +374,10 @@ object SipEngine {
         val accounts = accountMap.keys.toList()
         val fresh = accountConfigs.values.toList()
         // Re-add every account currently configured so ICE/TURN negotiation picks
-        // up the new global values (never tear down accounts mid-call).
-        if (accounts.isNotEmpty() && callMap.isEmpty() && _callSession.value == null) {
+        // up the new global values (never tear down accounts mid-call or mid-dial).
+        if (accounts.isNotEmpty() && callMap.isEmpty() && _callSession.value == null &&
+            !SipConnectionService.hasLiveConnections() && !SipConnectionService.hasPendingDial()
+        ) {
             runOnPjsipThread {
                 fresh.forEach { reAddAccountIfNeeded(it) }
             }
@@ -655,6 +664,7 @@ object SipEngine {
             if (ctx != null) {
                 logEx("addAccount: endpoint is null — re-initialising PJSIP before retry", true)
                 try {
+                    engineGeneration.incrementAndGet()
                     initCallCount++
                     doInitLocked(ctx, initCallCount)
                 } catch (e: Throwable) {
@@ -959,6 +969,15 @@ object SipEngine {
 
     private fun reconnectOnNetworkChangeOnThread(network: Network?, context: Context) {
         val ep = endpoint ?: return
+        if (callMap.isNotEmpty() || _callSession.value != null || SipConnectionService.hasPendingDial()) {
+            log("reconnectOnNetworkChange: call or dial active — re-registering accounts only without closing transports")
+            accountMap.values.forEach { acc ->
+                try {
+                    synchronized(pjsipLock) { acc.setRegistration(true) }
+                } catch (_: Throwable) {}
+            }
+            return
+        }
 
         log("reconnectOnNetworkChange: network=$network")
 
@@ -1583,6 +1602,7 @@ object SipEngine {
      * live capture device.
      */
     fun forceAudioDevicesForCall() {
+        SipService.ensureActiveCallForegroundNow()
         runOnPjsipThread {
             registerCurrentThreadEx()
             synchronized(pjsipLock) {
@@ -1893,23 +1913,31 @@ object SipEngine {
     fun stopInAppCaptureFallback() {
         runOnPjsipThread {
             registerCurrentThreadEx()
+            var portToCleanup: LiveCapturePort? = null
+            var bridgeToStop: InAppCaptureBridge? = null
             val liveCallId = synchronized(pjsipLock) {
                 try { inAppPlaylistPlayer?.delete() } catch (_: Throwable) {}
                 inAppPlaylistPlayer = null
                 liveCapturePort?.let { port ->
-                    try { port.stop() } catch (_: Throwable) {}
-                    // Detach before deleting: destroying a port that is still wired into
-                    // a call's media leaves the conference bridge pointing at freed memory.
+                    // Detach from active call media while still alive under pjsipLock.
                     liveCaptureTarget?.let { aud -> try { port.stopTransmit(aud) } catch (_: Throwable) {} }
-                    try { port.delete() } catch (_: Throwable) {}
+                    portToCleanup = port
                 }
                 liveCaptureTarget = null
                 liveCapturePort = null
-                inAppBridge?.stop()
+                bridgeToStop = inAppBridge
                 inAppBridge = null
                 isInAppCaptureActive = false
                 _callSession.value?.callId?.takeIf { callMap.containsKey(it) }
             }
+            // Stop AudioRecord / join readerThread outside pjsipLock so worker callbacks never stall.
+            portToCleanup?.let { port ->
+                try { port.stop() } catch (_: Throwable) {}
+                synchronized(pjsipLock) {
+                    try { port.delete() } catch (_: Throwable) {}
+                }
+            }
+            bridgeToStop?.stop()
             // Hand the microphone back to the device path so a call that is still
             // running keeps sending audio after the fallback is torn down.
             if (liveCallId != null) {
@@ -2203,9 +2231,11 @@ object SipEngine {
             } catch (e: Throwable) {
                 log("destroy failed: ${e.message}", true)
             } finally {
-                if (engineGeneration.get() == destroyGen && endpoint == null) {
-                    // Teardown complete; stop the worker thread only when no newer init() raced us.
-                    stopPjsipThread()
+                synchronized(threadLock) {
+                    if (engineGeneration.get() == destroyGen && endpoint == null && !hasLiveServiceInstance()) {
+                        // Teardown complete; stop the worker thread only when no newer init()/service raced us.
+                        stopPjsipThread()
+                    }
                 }
             }
         }

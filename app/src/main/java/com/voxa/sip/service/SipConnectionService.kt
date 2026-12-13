@@ -136,14 +136,19 @@ class SipConnectionService : ConnectionService() {
         }
     }
 
+    private fun normalizeDialMatchKey(raw: String): String {
+        val stripped = com.voxa.sip.ui.screens.cleanUri(raw).ifBlank { raw.trim() }
+        return if (stripped.none { it.isLetter() }) {
+            stripped.filter { !it.isWhitespace() && it != '-' && it != '(' && it != ')' && it != '.' }
+        } else {
+            stripped.filter { !it.isWhitespace() && it != '(' && it != ')' }
+        }
+    }
+
     override fun onCreateOutgoingConnection(
         connectionManagerPhoneAccount: PhoneAccountHandle?,
         request: ConnectionRequest?
     ): Connection {
-        // Take the microphone before the SIP call opens its audio device: calls placed
-        // from Google Phone run with this app in the background, and a mic-typed FGS
-        // that lands after capture started leaves the far end hearing silence.
-        SipService.prepareForCallAudio(applicationContext)
         val isSystemManaged = isSystemManagedRequest(connectionManagerPhoneAccount, request)
         Log.d(TAG, "onCreateOutgoingConnection (systemManaged=$isSystemManaged)")
         com.voxa.sip.util.SipLogger.log(TAG, "onCreateOutgoingConnection (systemManaged=$isSystemManaged)")
@@ -168,16 +173,25 @@ class SipConnectionService : ConnectionService() {
             ?: subExtras?.getString("com.voxa.sip.EXTRA_RAW_NUMBER")
             ?: address?.schemeSpecificPart
 
+        // Mark pending dial BEFORE promoting SipService so onCreate() / EngineTeardownPolicy
+        // know a Google Phone call is actively starting and keep the engine & mic FGS intact.
+        if (!rawNumber.isNullOrBlank()) {
+            beginPendingDial()
+        }
+        SipService.prepareForCallAudio(applicationContext)
+        SipService.ensureActiveCallForegroundNow()
+
         // Guard against duplicate INVITE if direct call path won the race for the same destination
         val existingSession = SipEngine.callSession.value
-        val existingClean = existingSession?.remoteUri?.let { com.voxa.sip.ui.screens.cleanUri(it) }
-        val requestClean = rawNumber?.let { com.voxa.sip.ui.screens.cleanUri(it).ifBlank { it.trim() } }
+        val existingClean = existingSession?.remoteUri?.let { normalizeDialMatchKey(it) }
+        val requestClean = rawNumber?.let { normalizeDialMatchKey(it) }
         if (existingSession != null &&
             existingSession.state != CallState.DISCONNECTED &&
             existingSession.direction == CallDirection.OUTGOING &&
             !requestClean.isNullOrBlank() &&
             existingClean == requestClean
         ) {
+            if (!rawNumber.isNullOrBlank()) endPendingDial()
             if (existingSession.callId >= 0) {
                 connection.callId = existingSession.callId
                 registerConnection(existingSession.callId, connection)
@@ -194,10 +208,6 @@ class SipConnectionService : ConnectionService() {
         }
 
         if (!rawNumber.isNullOrBlank()) {
-            // Hold the endpoint for the whole setup: Telecom restarts SipService for this
-            // call, and the previous instance's teardown must not delete the endpoint while
-            // the INVITE is being placed (log 2026-12-12 23:08:34).
-            beginPendingDial()
             serviceScope.launch {
                 val repo = AccountRepository(applicationContext)
                 val accounts = repo.accounts.first()
@@ -225,6 +235,7 @@ class SipConnectionService : ConnectionService() {
                 // Resolve contact display name for native Google Phone UI
                 val contactsRepo = ContactsRepository(applicationContext)
                 val cleanNum = com.voxa.sip.ui.screens.cleanUri(rawNumber).ifBlank { rawNumber }
+                val matchKey = normalizeDialMatchKey(rawNumber)
                 val matched = contactsRepo.findContactByNumber(cleanNum)
                     ?: contactsRepo.lookupDeviceContactByNumber(cleanNum)
                 val displayName = matched?.name ?: ""
@@ -235,10 +246,14 @@ class SipConnectionService : ConnectionService() {
                 }
 
                 if (SipEngine.endpoint == null || !SipEngine.accountMap.containsKey(chosenAccount.id)) {
-                    SipService.start(applicationContext)
+                    if (!SipEngine.hasLiveServiceInstance()) {
+                        SipService.start(applicationContext)
+                    }
                     var waited = 0
+                    var addedManually = false
                     while ((SipEngine.endpoint == null || !SipEngine.accountMap.containsKey(chosenAccount.id)) && waited < 3000) {
-                        if (SipEngine.endpoint != null && waited == 500 && !SipEngine.accountMap.containsKey(chosenAccount.id)) {
+                        if (!addedManually && SipEngine.endpoint != null && waited >= 400 && !SipEngine.accountMap.containsKey(chosenAccount.id)) {
+                            addedManually = true
                             SipEngine.addAccount(chosenAccount)
                         }
                         delay(100)
@@ -251,8 +266,8 @@ class SipConnectionService : ConnectionService() {
                 }
 
                 // Telecom can start this service from a cold process, so the account is often
-                // still REGISTERING when the INVITE is requested. Dialing then fails and the
-                // user has to redial, so hold the call briefly instead of dialing blind.
+                // still REGISTERING when the INVITE is requested. Hold briefly until registered
+                // instead of tearing down or re-adding an in-flight registration.
                 var waitedForReg = 0L
                 while (
                     SystemDialerDialPolicy.shouldWaitForRegistration(
@@ -262,7 +277,7 @@ class SipConnectionService : ConnectionService() {
                     )
                 ) {
                     if (connection.isDestroyed) return@launch
-                    if (waitedForReg == 500L && !SipEngine.accountMap.containsKey(chosenAccount.id)) {
+                    if (!SipEngine.accountMap.containsKey(chosenAccount.id)) {
                         SipEngine.addAccount(chosenAccount)
                     }
                     delay(SystemDialerDialPolicy.REGISTRATION_POLL_MS)
@@ -327,7 +342,7 @@ class SipConnectionService : ConnectionService() {
                             sessionNow.state != CallState.DISCONNECTED &&
                             sessionNow.callId >= 0 &&
                             sessionNow.direction == CallDirection.OUTGOING &&
-                            com.voxa.sip.ui.screens.cleanUri(sessionNow.remoteUri) == cleanNum
+                            normalizeDialMatchKey(sessionNow.remoteUri) == matchKey
                         ) {
                             connection.callId = sessionNow.callId
                             registerConnection(sessionNow.callId, connection)
@@ -369,6 +384,7 @@ class SipConnectionService : ConnectionService() {
         }
 
         SipService.prepareForCallAudio(applicationContext)
+        SipService.ensureActiveCallForegroundNow()
         val isSystemManaged = isSystemManagedRequest(connectionManagerPhoneAccount, request)
         Log.d(TAG, "onCreateIncomingConnection (systemManaged=$isSystemManaged)")
         val connection = SipConnection(isSystemManaged, applicationContext)
@@ -464,6 +480,7 @@ class SipConnection(
         if (isDestroyed) return
         Log.d("SipConnection", "onAnswer(id=$callId, systemManaged=$isSystemManaged)")
         appContext?.let { SipService.prepareForCallAudio(it) }
+        SipService.ensureActiveCallForegroundNow()
         markConfirmedWithHold()
         connectionScope.launch {
             SipEngine.answerCall(callId)
@@ -515,6 +532,7 @@ class SipConnection(
         if (isDestroyed) return
         Log.d("SipConnection", "onUnhold(id=$callId)")
         appContext?.let { SipService.prepareForCallAudio(it) }
+        SipService.ensureActiveCallForegroundNow()
         setActive()
         connectionScope.launch {
             SipAudioController.holdCall(false)

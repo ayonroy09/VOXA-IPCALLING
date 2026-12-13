@@ -40,17 +40,21 @@ internal object MicHealthPolicy {
     data class Decision(val action: Int, val reason: String)
 
     /**
-     * Whether the microphone demonstrably carries speech into the call.
+     * Whether the microphone path is live into the conference bridge.
      *
-     * Capture is what the microphone delivers; outgoing is the very same signal after it
-     * passed the conference bridge, so outgoing can never exceed capture and a non-zero
-     * outgoing proves nothing on its own: the dead-mic noise floor travels through the
-     * bridge too (log 2026-12-12 23:59:29 — capture=26, outgoing=26, far end heard
-     * nothing). Only the in-app capture fallback makes outgoing independent, because it
-     * feeds the call while the device capture is detached.
+     * When PJSIP holds a real microphone stream (with `FOREGROUND_SERVICE_TYPE_MICROPHONE`),
+     * normal quiet pauses / listening periods sit at a natural low level (e.g. 15..55).
+     * If `captureLevel > 0 && outgoingLevel > 0`, both AudioRecord and the bridge are
+     * flowing — interrupting mid-call with `setCaptureDev(-1)`, alternate mics, or a
+     * second AudioRecord destroys call audio and fights Google Phone.
+     * Only genuine digital silence (`captureLevel == 0L`, or `outgoingLevel == 0L` while
+     * capture is below [CAPTURE_ALIVE_MIN]) triggers recovery.
+     * When in-app capture fallback is active, PJSIP's capture device is detached so only
+     * speech-level outgoing signal proves the fallback is delivering voice.
      */
     fun isMicAlive(captureLevel: Long, outgoingLevel: Long, inAppCaptureActive: Boolean): Boolean =
         captureLevel >= CAPTURE_ALIVE_MIN ||
+            (!inAppCaptureActive && captureLevel > 0L && outgoingLevel > 0L) ||
             (inAppCaptureActive && outgoingLevel >= CAPTURE_ALIVE_MIN)
 
     fun decide(
@@ -105,25 +109,23 @@ internal object MicHealthPolicy {
         !userMuted && osMicMuted
 
     /**
-     * Re-selecting the communication device makes the framework rebuild the communication
-     * session, which hands the microphone back after the telephony HAL held it. A live
-     * speaker/Bluetooth route is the user's own choice and is left alone.
+     * Never clear/re-select the communication device while Google Phone / Telecom owns
+     * the call route (`isSystemDialerManaged == true`), otherwise earpiece/speaker/BT
+     * routing is torn down mid-call. Only in-app calls re-assert a stuck HAL route.
      */
     fun shouldRerouteCommunicationDevice(
         forceReroute: Boolean,
         isSystemDialerManaged: Boolean,
         currentDevicePresent: Boolean,
         onSpeakerOrBluetooth: Boolean
-    ): Boolean = when {
-        !forceReroute -> false
-        !isSystemDialerManaged -> currentDevicePresent
-        else -> currentDevicePresent && !onSpeakerOrBluetooth
-    }
+    ): Boolean = !isSystemDialerManaged && forceReroute && currentDevicePresent
 
     /**
-     * Telecom does not always give the process a route — Voxa sets MODE_IN_COMMUNICATION
-     * without a device, so the framework keeps whatever the telephony HAL had. Selecting
-     * one hands the input back.
+     * For in-app calls when no communication device is selected yet, pick the wanted
+     * route so the HAL moves out of telephony mode. Never overrides Telecom-managed calls.
      */
-    fun shouldPickCommunicationDevice(currentDevicePresent: Boolean): Boolean = !currentDevicePresent
+    fun shouldPickCommunicationDevice(
+        currentDevicePresent: Boolean,
+        isSystemDialerManaged: Boolean = false
+    ): Boolean = !isSystemDialerManaged && !currentDevicePresent
 }

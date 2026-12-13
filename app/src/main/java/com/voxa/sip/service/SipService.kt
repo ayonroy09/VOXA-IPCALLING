@@ -31,6 +31,31 @@ class SipService : Service() {
     companion object {
         const val ACTION_PREPARE_CALL_AUDIO = "com.voxa.sip.action.PREPARE_CALL_AUDIO"
 
+        @Volatile private var liveInstance: SipService? = null
+        @Volatile private var pendingBackgroundStart: Boolean = false
+
+        /**
+         * Promotes the live [SipService] instance synchronously to active-call foreground
+         * types (`phoneCall | microphone` on API 34+) before PJSIP opens its AudioRecord.
+         */
+        fun ensureActiveCallForegroundNow() {
+            val inst = liveInstance ?: return
+            inst.promoteCallAudioForegroundNow()
+        }
+
+        fun startKeepAliveFromBackground(context: Context) {
+            val svcIntent = Intent(context, SipService::class.java).apply {
+                action = SipPushManager.ACTION_KEEPALIVE_ALARM
+            }
+            pendingBackgroundStart = true
+            try {
+                context.startService(svcIntent)
+            } catch (e: Throwable) {
+                pendingBackgroundStart = false
+                throw e
+            }
+        }
+
         /**
          * Takes the microphone and the call foreground types BEFORE the SIP call opens
          * its audio device.
@@ -43,6 +68,8 @@ class SipService : Service() {
          * this is the earliest safe point.
          */
         fun prepareForCallAudio(context: Context) {
+            pendingBackgroundStart = false
+            ensureActiveCallForegroundNow()
             val intent = Intent(context, SipService::class.java).apply {
                 action = ACTION_PREPARE_CALL_AUDIO
             }
@@ -67,19 +94,24 @@ class SipService : Service() {
                 }
             }
             if (delayStartForeground) {
+                pendingBackgroundStart = true
                 try {
                     context.startService(intent)
                 } catch (e: Exception) {
+                    pendingBackgroundStart = false
                     Log.e("SipService", "Unable to start delayed SIP service", e)
                 }
             } else {
+                pendingBackgroundStart = false
                 try {
                     context.startForegroundService(intent)
                 } catch (e: Exception) {
                     Log.e("SipService", "startForegroundService failed, trying regular startService", e)
                     try {
+                        pendingBackgroundStart = true
                         context.startService(intent)
                     } catch (fallbackError: Exception) {
+                        pendingBackgroundStart = false
                         Log.e("SipService", "Unable to start SIP service", fallbackError)
                     }
                 }
@@ -121,6 +153,7 @@ class SipService : Service() {
     private var autoRecordedCallId = -1
     private var vibratedForCallId = -1
     @Volatile private var lastForegroundType = -1
+    private val foregroundLock = Any()
     @Volatile private var hasSeenInitialNetworkCallback = false
     private val authFailedAccounts = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val retryAttempts = java.util.concurrent.ConcurrentHashMap<String, Int>()
@@ -170,21 +203,28 @@ class SipService : Service() {
         // Register before anything else: the engine is a process-wide singleton and
         // must not be torn down by another instance's onDestroy() while this one dials.
         SipEngine.acquireServiceInstance()
+        liveInstance = this
 
-        // Must call startForeground() before anything else. The service is started
-        // via startForegroundService(), and if we stopSelf() (e.g. missing mic
-        // permission) or do any slow work before calling startForeground(), Android
-        // kills the process with ForegroundServiceDidNotStartInTimeException once the
-        // ~5s timeout elapses (onStartCommand may never even be dispatched).
+        val skipImmediateForeground = pendingBackgroundStart
+        pendingBackgroundStart = false
+        val activeCallOrDial = SipEngine.callSession.value?.let { it.state != CallState.DISCONNECTED } == true ||
+            SipConnectionService.hasLiveConnections() ||
+            SipConnectionService.hasPendingDial()
+
+        // Must call startForeground() before anything else when started via startForegroundService().
+        // Background-deferred startService() callers (boot, keepalive) skip eager startForeground()
+        // so Android 12+ does not raise ForegroundServiceStartNotAllowedException.
         try {
             createNotificationChannels(this)
         } catch (e: Throwable) {
             Log.e("SipService", "Failed to create notification channels", e)
         }
-        try {
-            startServiceForeground()
-        } catch (e: Throwable) {
-            Log.e("SipService", "startServiceForeground threw", e)
+        if (!skipImmediateForeground || activeCallOrDial) {
+            try {
+                startServiceForeground(assumeActiveCall = activeCallOrDial)
+            } catch (e: Throwable) {
+                Log.e("SipService", "startServiceForeground threw", e)
+            }
         }
 
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
@@ -276,6 +316,33 @@ class SipService : Service() {
         scope.launch {
             withContext(Dispatchers.Main) {
                 SipEngine.init(applicationContext)
+            }
+
+            // Seed global audio, NAT, and power/push settings BEFORE adding accounts so
+            // SipService does not immediately tear down and re-add accounts at startup.
+            try {
+                SipEngine.applyGlobalAudioSettings(
+                    repo.globalEcEnabled.first(),
+                    repo.globalNsEnabled.first(),
+                    repo.globalAgcEnabled.first()
+                )
+                SipEngine.updateGlobalNatSettings(
+                    repo.turnServer.first().ifBlank { null },
+                    repo.turnUsername.first().ifBlank { null },
+                    repo.turnPassword.first(),
+                    repo.turnTransport.first()
+                )
+                val initialProfile = repo.batteryProfile.first()
+                currentBatteryProfile = initialProfile
+                SipEngine.updatePowerAndPushSettings(
+                    initialProfile,
+                    repo.pushEnabled.first(),
+                    repo.pushProvider.first(),
+                    repo.pushParam.first(),
+                    repo.pushToken.first()
+                )
+            } catch (e: Throwable) {
+                Log.w("SipService", "Failed seeding initial settings before account registration: ${e.message}")
             }
 
             try {
@@ -448,7 +515,7 @@ class SipService : Service() {
         }
         val delayFg = intent?.getBooleanExtra("delayStartForeground", false) ?: false
 
-        if (!delayFg && lastForegroundType == -1) {
+        if (!delayFg && intent?.action != SipPushManager.ACTION_KEEPALIVE_ALARM && lastForegroundType == -1) {
             startServiceForeground()
         }
 
@@ -998,110 +1065,145 @@ class SipService : Service() {
         }
     }
 
-    private fun startServiceForeground(assumeActiveCall: Boolean = false) {
+    internal fun promoteCallAudioForegroundNow() {
+        val activeType = ForegroundServiceTypes.activeCallType(Build.VERSION.SDK_INT)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (lastForegroundType == activeType) return
+        }
         try {
-            val notification = buildServiceNotification(this)
-            val initialType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val session = SipEngine.callSession.value
-                val hasActiveCall = assumeActiveCall ||
-                    (session != null && session.state != CallState.DISCONNECTED)
-                if (hasActiveCall) {
-                    ForegroundServiceTypes.activeCallType(Build.VERSION.SDK_INT)
-                } else {
-                    ForegroundServiceTypes.idleType(Build.VERSION.SDK_INT)
-                }
-            } else 0
+            updateForegroundType(activeType)
+        } catch (e: Throwable) {
+            Log.w("SipService", "promoteCallAudioForegroundNow failed: ${e.message}")
+        }
+    }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+    private fun startServiceForeground(assumeActiveCall: Boolean = false) {
+        synchronized(foregroundLock) {
+            try {
+                val notification = buildServiceNotification(this)
+                val session = SipEngine.callSession.value
+                val callInProgress = assumeActiveCall ||
+                    (session != null && session.state != CallState.DISCONNECTED) ||
+                    SipConnectionService.hasLiveConnections() ||
+                    SipConnectionService.hasPendingDial()
+                val initialType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    if (callInProgress) {
+                        ForegroundServiceTypes.activeCallType(Build.VERSION.SDK_INT)
+                    } else {
+                        ForegroundServiceTypes.idleType(Build.VERSION.SDK_INT)
+                    }
+                } else 0
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            androidx.core.app.ServiceCompat.startForeground(
+                                this,
+                                NOTIF_ID_SERVICE,
+                                notification,
+                                initialType
+                            )
+                        } else {
+                            startForeground(NOTIF_ID_SERVICE, notification, initialType)
+                        }
+                        lastForegroundType = initialType
+                        Log.d("SipService", "Started FGS with type $initialType")
+                    } catch (e: Exception) {
+                        Log.w("SipService", "Failed to start FGS with type $initialType: ${e.message}")
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            startForeground(NOTIF_ID_SERVICE, notification)
+                            lastForegroundType = 0
+                        } else {
+                            throw e
+                        }
+                    }
+                } else {
+                    startForeground(NOTIF_ID_SERVICE, notification)
+                    lastForegroundType = 0
+                }
+            } catch (e: Throwable) {
+                Log.e("SipService", "startServiceForeground failed", e)
+                val session = SipEngine.callSession.value
+                val callInProgress = assumeActiveCall ||
+                    (session != null && session.state != CallState.DISCONNECTED) ||
+                    SipConnectionService.hasLiveConnections() ||
+                    SipConnectionService.hasPendingDial()
+                if (!ForegroundServiceTypes.shouldStopAfterForegroundFailure(callInProgress)) {
+                    // Killing the service here also kills the live call, and with it the SIP
+                    // dialog and the far-end audio. Degrade to the non-while-in-use phoneCall
+                    // type (real PHONE_CALL=4) so the process survives the refused promotion
+                    // and can still promote to phoneCall|microphone on CONFIRMED/answer.
+                    try {
+                        val notification = buildServiceNotification(this)
+                        val fallbackType = ForegroundServiceTypes.activeCallFallbackType(Build.VERSION.SDK_INT)
+                        if (fallbackType != 0) {
+                            androidx.core.app.ServiceCompat.startForeground(
+                                this,
+                                NOTIF_ID_SERVICE,
+                                notification,
+                                fallbackType
+                            )
+                        } else {
+                            startForeground(NOTIF_ID_SERVICE, notification)
+                        }
+                        lastForegroundType = fallbackType
+                        Log.w(
+                            "SipService",
+                            "Fell back to phoneCall ($fallbackType) foreground promotion to keep the call alive"
+                        )
+                        return
+                    } catch (fallbackError: Throwable) {
+                        Log.e("SipService", "phoneCall foreground fallback failed", fallbackError)
+                    }
+                }
+                // Never stay alive as a service started via startForegroundService()
+                // without having promoted itself to foreground. The system would kill
+                // the whole process anyway via ForegroundServiceDidNotStartInTimeException.
+                try {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                } catch (_: Throwable) {
+                }
+                stopSelf()
+            }
+        }
+    }
+
+    private fun updateForegroundType(type: Int) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            synchronized(foregroundLock) {
+                if (lastForegroundType == type) return
+                val notification = buildServiceNotification(this)
                 try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                         androidx.core.app.ServiceCompat.startForeground(
                             this,
                             NOTIF_ID_SERVICE,
                             notification,
-                            initialType
+                            type
                         )
                     } else {
-                        startForeground(NOTIF_ID_SERVICE, notification, initialType)
+                        startForeground(NOTIF_ID_SERVICE, notification, type)
                     }
-                    lastForegroundType = initialType
-                    Log.d("SipService", "Started FGS with type $initialType")
+                    lastForegroundType = type
                 } catch (e: Exception) {
-                    Log.w("SipService", "Failed to start FGS with type $initialType: ${e.message}")
-                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        startForeground(NOTIF_ID_SERVICE, notification)
-                    } else {
-                        throw e
+                    Log.w("SipService", "Failed to update FGS type to $type: ${e.message}")
+                    if (type == ForegroundServiceTypes.activeCallType(Build.VERSION.SDK_INT)) {
+                        val fallback = ForegroundServiceTypes.activeCallFallbackType(Build.VERSION.SDK_INT)
+                        if (fallback != 0 && fallback != type && lastForegroundType != fallback) {
+                            try {
+                                androidx.core.app.ServiceCompat.startForeground(
+                                    this,
+                                    NOTIF_ID_SERVICE,
+                                    notification,
+                                    fallback
+                                )
+                                lastForegroundType = fallback
+                            } catch (fallbackError: Exception) {
+                                Log.e("SipService", "Fallback FGS type update to $fallback failed", fallbackError)
+                            }
+                        }
                     }
                 }
-            } else {
-                startForeground(NOTIF_ID_SERVICE, notification)
-                lastForegroundType = 0
-            }
-        } catch (e: Throwable) {
-            Log.e("SipService", "startServiceForeground failed", e)
-            val session = SipEngine.callSession.value
-            val callInProgress = assumeActiveCall ||
-                (session != null && session.state != CallState.DISCONNECTED)
-            if (!ForegroundServiceTypes.shouldStopAfterForegroundFailure(callInProgress)) {
-                // Killing the service here also kills the live call, and with it the SIP
-                // dialog and the far-end audio. Degrade to the non-while-in-use phoneCall
-                // type (a call really is up) so the process survives the refused promotion.
-                try {
-                    val notification = buildServiceNotification(this)
-                    val fallbackType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        ForegroundServiceTypes.TYPE_PHONE_CALL
-                    } else {
-                        0
-                    }
-                    if (fallbackType != 0) {
-                        androidx.core.app.ServiceCompat.startForeground(
-                            this,
-                            NOTIF_ID_SERVICE,
-                            notification,
-                            fallbackType
-                        )
-                    } else {
-                        startForeground(NOTIF_ID_SERVICE, notification)
-                    }
-                    lastForegroundType = fallbackType
-                    Log.w(
-                        "SipService",
-                        "Fell back to a phoneCall foreground promotion to keep the call alive"
-                    )
-                    return
-                } catch (fallbackError: Throwable) {
-                    Log.e("SipService", "Untyped foreground fallback failed", fallbackError)
-                }
-            }
-            // Never stay alive as a service started via startForegroundService()
-            // without having promoted itself to foreground. The system would kill
-            // the whole process anyway via ForegroundServiceDidNotStartInTimeException.
-            try {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-            } catch (_: Throwable) {
-            }
-            stopSelf()
-        }
-    }
-
-    private fun updateForegroundType(type: Int) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            if (lastForegroundType == type) return
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    androidx.core.app.ServiceCompat.startForeground(
-                        this,
-                        NOTIF_ID_SERVICE,
-                        buildServiceNotification(this),
-                        type
-                    )
-                } else {
-                    startForeground(NOTIF_ID_SERVICE, buildServiceNotification(this), type)
-                }
-                lastForegroundType = type
-            } catch (e: Exception) {
-                Log.e("SipService", "Failed to update FGS type to $type", e)
             }
         }
     }
@@ -1135,10 +1237,16 @@ class SipService : Service() {
             if (!freshAcc.isEnabled || freshAcc.regStatus == RegStatus.REGISTERED || accountId in authFailedAccounts) {
                 return@launch
             }
-            val hasActiveCall = SipEngine.callSession.value != null &&
-                SipEngine.callSession.value?.state != CallState.DISCONNECTED
+            val hasActiveCall = (SipEngine.callSession.value != null &&
+                SipEngine.callSession.value?.state != CallState.DISCONNECTED) ||
+                SipConnectionService.hasLiveConnections() ||
+                SipConnectionService.hasPendingDial()
+            if (hasActiveCall) {
+                Log.d("SipService", "Deferring retry for $accountId while a call is active")
+                return@launch
+            }
             repo.updateRegStatus(accountId, RegStatus.REGISTERING, "Registering...")
-            if (isError && !hasActiveCall && (statusCode == 503 || statusCode == 408 || statusCode == 0)) {
+            if (isError && (statusCode == 503 || statusCode == 408 || statusCode == 0)) {
                 SipEngine.reconnectOnNetworkChange(cm.activeNetwork, applicationContext)
             } else {
                 SipEngine.addAccount(freshAcc)
@@ -1231,6 +1339,7 @@ class SipService : Service() {
     }
 
     override fun onDestroy() {
+        if (liveInstance === this) liveInstance = null
         lastForegroundType = -1
         hasSeenInitialNetworkCallback = false
         SipPushManager.cancelKeepAliveAlarm(applicationContext)

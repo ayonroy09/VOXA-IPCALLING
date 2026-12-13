@@ -16,17 +16,14 @@ import android.content.pm.ServiceInfo
  */
 object ForegroundServiceTypes {
 
-    // ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE (manifest declares it, API 30+ constant).
+    // Exact android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_* bitmask constants.
+    // Manifest declares: phoneCall|microphone|dataSync|specialUse (0x40000085).
+    // Note: 16 is CONNECTED_DEVICE and 4096 is undeclared — passing either on API 34+
+    // always throws IllegalArgumentException in Service.startForeground().
+    const val TYPE_DATA_SYNC: Int = 1
+    const val TYPE_PHONE_CALL: Int = 4
     const val TYPE_MICROPHONE: Int = 128
-
-    // ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL.
-    const val TYPE_PHONE_CALL: Int = 16
-
-    // ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE — reserved for this app's UID only.
     const val TYPE_SPECIAL_USE: Int = 1073741824
-
-    // ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC.
-    const val TYPE_DATA_SYNC: Int = 4096
 
     /**
      * The type set to promote to while a call is in progress (ringing or confirmed).
@@ -38,6 +35,12 @@ object ForegroundServiceTypes {
         sdkInt >= 29 -> TYPE_PHONE_CALL
         else -> 0
     }
+
+    /**
+     * Fallback type when API 34+ refuses the `microphone` while-in-use permission before
+     * the Telecom connection/UI window is active. Uses real `phoneCall` (4), never `16`.
+     */
+    fun activeCallFallbackType(sdkInt: Int): Int = if (sdkInt >= 29) TYPE_PHONE_CALL else 0
 
     /** The low-power type while idle (registered, no call). */
     fun idleType(sdkInt: Int): Int = when {

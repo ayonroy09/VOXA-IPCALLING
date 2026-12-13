@@ -1,4 +1,10 @@
-# Voxa Bug Tracker (v4.7.1)
+# Voxa Bug Tracker (v4.7.6)
+
+## Resolved (v4.7.6 Forensic Regression Recovery)
+- [x] Corrupted `ForegroundServiceTypes` bitmasks (`TYPE_PHONE_CALL = 16` [`CONNECTED_DEVICE`] instead of `4`; `TYPE_DATA_SYNC = 4096` instead of `1`) causing `IllegalArgumentException` on every API 34+ call promotion (`stopSelf()` / dropped `TYPE_MICROPHONE` leaving background `AudioRecord` silenced by OS) → fixed to real `ServiceInfo` bitmasks (`1`, `4`, `128`, `1073741824`) with `activeCallFallbackType()` (`4`) and synchronous `SipService.ensureActiveCallForegroundNow()` promotion before opening capture
+- [x] `SipService.onCreate()` calling `startForeground()` unconditionally before background `startService()` wakes (boot/keepalive) and double-registering accounts at startup before NAT/audio/battery flows settled → guarded via `pendingBackgroundStart`, `startKeepAliveFromBackground()`, initial settings seeding before `registerAccountsFromDataStore()`, and active-call suppression in `scheduleExponentialRetry()`
+- [x] `MicHealthPolicy` + `SipCallDelegate` + `SipAudioRouter` treating quiet listening pauses (`capture=1..59, outgoing > 0`) as dead mic and clearing Google Phone's `communicationDevice` mid-call → restored non-destructive `isMicAlive`, protected `isSystemDialerManaged` routing from `clearCommunicationDevice()`/`shouldPickCommunicationDevice()` and unnecessary 4s rebuilds, added `disconnectCleanedUp` single-shot disconnect guard
+- [x] `SipConnectionService` & `SipEngine` dial/teardown races (`beginPendingDial()` after `prepareForCallAudio`, redundant `SipService.start()` / triple `addAccount()`, missing `engineGeneration` bump on self-heal, unsynchronized `PjsipThread` start/stop, NAT/push re-adds during pending Telecom dials, `LiveCapturePort.stop()` thread join inside `pjsipLock`) → resolved
 
 ## Resolved (v4.7.1 Google Phone Audio & Call-Drop Hotfix)
 - [x] `SipService` downgrading incoming FGS type to `TYPE_PHONE_CALL` only (stripping `TYPE_MICROPHONE` on API 34+ before `CONFIRMED`) + missing `prepareForCallAudio()` in `SipConnection.onAnswer()`/`onUnhold()` → preserved `activeCallType()` throughout incoming/ringing and Telecom answer/resume
