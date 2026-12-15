@@ -1,7 +1,24 @@
-# Voxa v4.7.6 — Agent Handoff Summary
+# Voxa v4.7.7 — Agent Handoff Summary
 
-**Last Verified Build:** `:app:testDebugUnitTest` (85/85 tests, 0 failures), `:app:assembleDebug`, `:app:lintDebug` — exit 0
-**Package / Version:** `com.voxa.sip` — `versionCode 476`, `versionName "4.7.6"`
+**Last Verified Build:** `:app:testDebugUnitTest` (87/87 tests, 0 failures), `:app:assembleDebug`, `:app:lintDebug` — exit 0
+**Package / Version:** `com.voxa.sip` — `versionCode 477`, `versionName "4.7.7"`
+
+---
+
+## Session: Live-Log Dead-Mic & Telecom Promotion Recovery → 4.7.7 (2026-12-15)
+
+Diagnosed and fixed the second-stage one-way TX silence regression observed in live `v4.7.6` Google Phone logs (`08:20:26`–`08:20:42`) after hours of background operation:
+
+- **Noise-Floor Blip & Early Watchdog Lock Fix (`MicHealthPolicy.kt`, `SipCallDelegate.kt`):**
+  - `isMicAlive()` previously treated any `captureLevel > 0 && outgoingLevel > 0` as live, so a single `capture=7, outgoing=7` resampler/DC blip after 3 zero samples reset `micSilentSamples = 0` and permanently set `micProvenAlive = true`, killing all recovery before the remote party hung up at 15 s.
+  - Added `DEAD_FLOOR_MAX = 15L` (sub-15 readings do not reset silence or prove mic alive) and `SPEECH_PROVEN_MIN = 40L` (`shouldProveMicAlive()` prevents ambient blips from prematurely disabling recovery while `16..39` still avoids tearing down quiet listening calls). Tightened `SILENT_SAMPLES_BEFORE_REPAIR` from `4` to `3`, polled every `1.4s` (`watchdogTicks % 2`) until proven alive, sped `MIC PROBE` (`2.0s`) and `ensureMicPathRebuilt()` (`3.5s`), and reset `micSilentSamples = 0` after rebuild so `ACTION_IN_APP_CAPTURE` escalates promptly on single-input phones (`captureInputCount == 1`).
+- **System-Dialer Earpiece Recovery & Telecom-First Promotion Ordering (`MicHealthPolicy.kt`, `SipAudioRouter.kt`, `SipCallDelegate.kt`, `SipConnectionService.kt`, `SipService.kt`):**
+  - Restored `v4.6.1`-style `MODE_NORMAL -> 150ms -> MODE_IN_COMMUNICATION + communicationDevice` rebuild/pick in `SipCallDelegate` and `SipAudioRouter` **only** when `micDead && !onSpeakerOrBluetooth`, leaving healthy or Bluetooth/speaker Google Phone routes untouched.
+  - Moved `conn.markConfirmedWithHold()` (`setActive()`) **before** `SipService.ensureActiveCallForegroundNow()` and `forceAudioDevicesForCall()` on `CONFIRMED` so Android 14+ sees an active Telecom call before mic FGS promotion and `AudioRecord` startup.
+  - Re-checked `SipService.ensureActiveCallForegroundNow(reopenCallAudioIfPromoted = true)` on `SipConnection.onCallAudioStateChanged()`, reopening `SipEngine` capture immediately whenever FGS transitions from non-mic (`4`) to `TYPE_PHONE_CALL | TYPE_MICROPHONE` (`132`), and mirrored `SipService`/`SipAudioRouter` FGS and routing transitions to `SipLogger`.
+- **Multi-Source Fallback Capture (`LiveCapturePort.kt`):**
+  - Wired `LiveCapturePort` to `CaptureSourcePolicy` (`MIC`, `VOICE_COMMUNICATION`, `VOICE_RECOGNITION`, `CAMCORDER`) with `LivePcm.isZeroAmplitudeChunk()` zero-amplitude monitoring (~500 ms windows) instead of hardcoding a single `VOICE_COMMUNICATION` recorder.
+- **Tests (`MicHealthPolicyTest.kt`, `VoxaPhase2Test.kt`):** Added unit tests covering `08:20` dead-mic `capture=7` blips, ambient quiet preservation, dead-mic Telecom reroute gating, and `LivePcm.isZeroAmplitudeChunk()` (**87/87 passing across 10 suites**).
 
 ---
 

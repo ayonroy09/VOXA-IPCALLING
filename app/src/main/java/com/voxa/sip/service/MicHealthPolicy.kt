@@ -25,16 +25,19 @@ internal object MicHealthPolicy {
     const val ACTION_GIVE_UP = 4
 
     const val MIN_CONFIRMED_MS = 1_200L
-    const val SILENT_SAMPLES_BEFORE_REPAIR = 4
+    const val SILENT_SAMPLES_BEFORE_REPAIR = 3
     /** After a repair the capture was just re-opened, so a floor reading needs less proof. */
     const val SILENT_SAMPLES_AFTER_REPAIR = 2
     const val MAX_REPAIRS_PER_CALL = 3
 
     /**
-     * Bridge-level scale is 0..~255. A phone whose far end hears nothing still shows a
-     * faint noise floor (observed 1..35) — real speech is well above this. Capture below
-     * this level is treated as silence even when non-zero.
+     * Bridge-level scale is 0..~255. A phone whose far end hears nothing can still emit a
+     * tiny resampler/DC blip (e.g. `capture=7, outgoing=7`) amidst zeros — treat `<= 15` as
+     * dead HAL silence while allowing real ambient room pauses (`>= 16`) to avoid churn.
      */
+    const val DEAD_FLOOR_MAX = 15L
+    /** Clear speech-level energy required before permanently proving the mic path alive. */
+    const val SPEECH_PROVEN_MIN = 40L
     const val CAPTURE_ALIVE_MIN = 60L
 
     data class Decision(val action: Int, val reason: String)
@@ -44,17 +47,28 @@ internal object MicHealthPolicy {
      *
      * When PJSIP holds a real microphone stream (with `FOREGROUND_SERVICE_TYPE_MICROPHONE`),
      * normal quiet pauses / listening periods sit at a natural low level (e.g. 15..55).
-     * If `captureLevel > 0 && outgoingLevel > 0`, both AudioRecord and the bridge are
-     * flowing — interrupting mid-call with `setCaptureDev(-1)`, alternate mics, or a
-     * second AudioRecord destroys call audio and fights Google Phone.
-     * Only genuine digital silence (`captureLevel == 0L`, or `outgoingLevel == 0L` while
-     * capture is below [CAPTURE_ALIVE_MIN]) triggers recovery.
+     * If `captureLevel > DEAD_FLOOR_MAX && outgoingLevel > DEAD_FLOOR_MAX`, both AudioRecord
+     * and the bridge are flowing — interrupting mid-call destroys call audio and fights
+     * Google Phone. Tiny blips `<= DEAD_FLOOR_MAX` (such as DC/resampler `capture=7`) amidst
+     * dead frames MUST NOT reset silence counters or disable recovery.
      * When in-app capture fallback is active, PJSIP's capture device is detached so only
      * speech-level outgoing signal proves the fallback is delivering voice.
      */
     fun isMicAlive(captureLevel: Long, outgoingLevel: Long, inAppCaptureActive: Boolean): Boolean =
         captureLevel >= CAPTURE_ALIVE_MIN ||
-            (!inAppCaptureActive && captureLevel > 0L && outgoingLevel > 0L) ||
+            (!inAppCaptureActive && captureLevel > DEAD_FLOOR_MAX && outgoingLevel > DEAD_FLOOR_MAX) ||
+            (inAppCaptureActive && outgoingLevel >= CAPTURE_ALIVE_MIN)
+
+    /**
+     * Returns true only when observed energy is high enough to mark the call's mic as proven
+     * alive, skipping aggressive rebuilds. Transient floor blips keep health checks active.
+     */
+    fun shouldProveMicAlive(
+        captureLevel: Long,
+        outgoingLevel: Long,
+        inAppCaptureActive: Boolean
+    ): Boolean =
+        captureLevel >= SPEECH_PROVEN_MIN ||
             (inAppCaptureActive && outgoingLevel >= CAPTURE_ALIVE_MIN)
 
     fun decide(
@@ -109,23 +123,28 @@ internal object MicHealthPolicy {
         !userMuted && osMicMuted
 
     /**
-     * Never clear/re-select the communication device while Google Phone / Telecom owns
-     * the call route (`isSystemDialerManaged == true`), otherwise earpiece/speaker/BT
-     * routing is torn down mid-call. Only in-app calls re-assert a stuck HAL route.
+     * Normally avoid tearing down the communication device while Google Phone / Telecom owns
+     * a live route (`isSystemDialerManaged == true`). However, when the microphone is digitally
+     * dead on earpiece (`micDead && !onSpeakerOrBluetooth`), re-selecting the communication
+     * device clears wedged Samsung/OEM HAL sessions just as `v4.6.1` did.
      */
     fun shouldRerouteCommunicationDevice(
         forceReroute: Boolean,
         isSystemDialerManaged: Boolean,
         currentDevicePresent: Boolean,
-        onSpeakerOrBluetooth: Boolean
-    ): Boolean = !isSystemDialerManaged && forceReroute && currentDevicePresent
+        onSpeakerOrBluetooth: Boolean,
+        micDead: Boolean = false
+    ): Boolean =
+        forceReroute && currentDevicePresent &&
+            (!isSystemDialerManaged || (micDead && !onSpeakerOrBluetooth))
 
     /**
-     * For in-app calls when no communication device is selected yet, pick the wanted
-     * route so the HAL moves out of telephony mode. Never overrides Telecom-managed calls.
+     * When no communication device is selected yet, pick the wanted route for self-managed
+     * calls, or for system-managed calls whose microphone is dead and orphaned without a device.
      */
     fun shouldPickCommunicationDevice(
         currentDevicePresent: Boolean,
-        isSystemDialerManaged: Boolean = false
-    ): Boolean = !isSystemDialerManaged && !currentDevicePresent
+        isSystemDialerManaged: Boolean = false,
+        micDead: Boolean = false
+    ): Boolean = !currentDevicePresent && (!isSystemDialerManaged || micDead)
 }

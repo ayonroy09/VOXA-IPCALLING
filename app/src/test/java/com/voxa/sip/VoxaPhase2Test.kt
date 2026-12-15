@@ -376,4 +376,13 @@ class VoxaPhase2Test {
         assertEquals(listOf(4, 5, 6, 7, 8, 9, 10, 11), out.map { it.toInt() })
         assertEquals(0, ring.buffered)
     }
+
+    @Test
+    fun livePcmZeroAmplitudeDetectionDetectsDeadSourcesWhilePassingSpeech() {
+        assertTrue(LivePcm.isZeroAmplitudeChunk(ShortArray(320) { 0 }, 320))
+        assertTrue(LivePcm.isZeroAmplitudeChunk(shortArrayOf(-1, 0, 1, 0), 4))
+        assertTrue(LivePcm.isZeroAmplitudeChunk(shortArrayOf(50), 0))
+        assertFalse(LivePcm.isZeroAmplitudeChunk(shortArrayOf(0, 0, 25, 0), 4))
+        assertFalse(LivePcm.isZeroAmplitudeChunk(shortArrayOf(0, -120, 0), 3))
+    }
 }

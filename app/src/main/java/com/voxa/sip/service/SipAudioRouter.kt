@@ -6,6 +6,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
 import android.util.Log
+import com.voxa.sip.util.SipLogger
 
 class SipAudioRouter(
     private val context: Context,
@@ -60,18 +61,33 @@ class SipAudioRouter(
      * device choice is preserved so Google Phone keeps its speaker/Bluetooth/eardbud
      * routing; a device is only picked when the framework reports none.
      */
-    fun reclaimVoipCapture(forceReroute: Boolean = false): Boolean {
+    fun reclaimVoipCapture(forceReroute: Boolean = false, micDead: Boolean = false): Boolean {
         val session = SipEngine.callSession.value ?: return false
         if (session.state == com.voxa.sip.data.model.CallState.DISCONNECTED) return false
         var changed = false
 
+        val initialMode = audioManager.mode
+        val initialDeviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            audioManager.communicationDevice?.type
+        } else {
+            null
+        }
+        SipLogger.log(
+            "SipAudioRouter",
+            "reclaimVoipCapture: mode=$initialMode commDevType=$initialDeviceType " +
+                "forceReroute=$forceReroute micDead=$micDead " +
+                "systemManaged=${session.isSystemDialerManaged} speaker=${session.isSpeaker}"
+        )
+
         if (audioManager.mode != AudioManager.MODE_IN_COMMUNICATION) {
             audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
             changed = true
+            SipLogger.log("SipAudioRouter", "reclaimVoipCapture: mode $initialMode -> MODE_IN_COMMUNICATION")
         }
         if (audioManager.isMicrophoneMute) {
             audioManager.isMicrophoneMute = false
             changed = true
+            SipLogger.log("SipAudioRouter", "reclaimVoipCapture: cleared OS microphone mute")
         }
         requestAudioFocus()
 
@@ -82,7 +98,8 @@ class SipAudioRouter(
                     forceReroute = forceReroute,
                     isSystemDialerManaged = session.isSystemDialerManaged,
                     currentDevicePresent = current != null,
-                    onSpeakerOrBluetooth = onSpeakerOrBluetooth
+                    onSpeakerOrBluetooth = onSpeakerOrBluetooth,
+                    micDead = micDead
                 )
             ) {
                 // Re-selecting the device makes the framework rebuild the communication
@@ -91,9 +108,14 @@ class SipAudioRouter(
                 audioManager.clearCommunicationDevice()
                 current?.let { audioManager.setCommunicationDevice(it) }
                 changed = true
+                SipLogger.log(
+                    "SipAudioRouter",
+                    "reclaimVoipCapture: re-selected communicationDevice type=${current?.type}"
+                )
             } else if (MicHealthPolicy.shouldPickCommunicationDevice(
                     currentDevicePresent = current != null,
-                    isSystemDialerManaged = session.isSystemDialerManaged
+                    isSystemDialerManaged = session.isSystemDialerManaged,
+                    micDead = micDead
                 )
             ) {
                 val available = audioManager.availableCommunicationDevices
@@ -112,6 +134,10 @@ class SipAudioRouter(
                 device?.let {
                     audioManager.setCommunicationDevice(it)
                     changed = true
+                    SipLogger.log(
+                        "SipAudioRouter",
+                        "reclaimVoipCapture: picked missing communicationDevice type=${it.type}"
+                    )
                 }
             }
         } else {

@@ -70,10 +70,40 @@ class MicHealthPolicyTest {
 
     @Test
     fun `quiet listening pause with live capture and outgoing is never disrupted`() {
-        // Normal listening period in a quiet room: both capture and outgoing are non-zero.
+        // Normal listening period in a quiet room: above DEAD_FLOOR_MAX so it is not reset,
+        // yet below SPEECH_PROVEN_MIN so health monitoring stays watchful.
         val d = decide(capture = 26L, outgoing = 26L, silentSamples = 99)
         assertEquals(MicHealthPolicy.ACTION_NONE, d.action)
         assertEquals("mic alive", d.reason)
+        assertFalse(MicHealthPolicy.shouldProveMicAlive(26L, 26L, inAppCaptureActive = false))
+    }
+
+    /**
+     * Device log 08:20:36.590: three silent samples followed by `capture=7, outgoing=7`
+     * wiped `micSilentSamples = 0` and permanently marked `micProvenAlive = true`, leaving
+     * the far end deaf for the rest of the call.
+     */
+    @Test
+    fun `dead-mic noise blip does not reset silence or prove mic alive`() {
+        assertFalse(MicHealthPolicy.isMicAlive(7L, 7L, inAppCaptureActive = false))
+        assertFalse(MicHealthPolicy.shouldProveMicAlive(7L, 7L, inAppCaptureActive = false))
+        assertFalse(MicHealthPolicy.isMicAlive(MicHealthPolicy.DEAD_FLOOR_MAX, MicHealthPolicy.DEAD_FLOOR_MAX, inAppCaptureActive = false))
+
+        val d = decide(
+            capture = 7L,
+            outgoing = 7L,
+            silentSamples = MicHealthPolicy.SILENT_SAMPLES_BEFORE_REPAIR,
+            repairsDone = 0
+        )
+        assertEquals(MicHealthPolicy.ACTION_RECLAIM, d.action)
+
+        assertTrue(
+            MicHealthPolicy.shouldProveMicAlive(
+                MicHealthPolicy.SPEECH_PROVEN_MIN,
+                MicHealthPolicy.SPEECH_PROVEN_MIN,
+                inAppCaptureActive = false
+            )
+        )
     }
 
     @Test
@@ -182,12 +212,29 @@ class MicHealthPolicyTest {
                 currentDevicePresent = true, onSpeakerOrBluetooth = true
             )
         )
+        // Dead-mic earpiece Google Phone call is allowed to recover just like v4.6.1,
+        // while Bluetooth/speaker routes stay untouched.
+        assertTrue(
+            MicHealthPolicy.shouldRerouteCommunicationDevice(
+                forceReroute = true, isSystemDialerManaged = true,
+                currentDevicePresent = true, onSpeakerOrBluetooth = false,
+                micDead = true
+            )
+        )
+        assertFalse(
+            MicHealthPolicy.shouldRerouteCommunicationDevice(
+                forceReroute = true, isSystemDialerManaged = true,
+                currentDevicePresent = true, onSpeakerOrBluetooth = true,
+                micDead = true
+            )
+        )
     }
 
     @Test
     fun `communication device is picked only for in-app calls when unset`() {
         assertTrue(MicHealthPolicy.shouldPickCommunicationDevice(currentDevicePresent = false, isSystemDialerManaged = false))
         assertFalse(MicHealthPolicy.shouldPickCommunicationDevice(currentDevicePresent = false, isSystemDialerManaged = true))
+        assertTrue(MicHealthPolicy.shouldPickCommunicationDevice(currentDevicePresent = false, isSystemDialerManaged = true, micDead = true))
         assertFalse(MicHealthPolicy.shouldPickCommunicationDevice(currentDevicePresent = true, isSystemDialerManaged = false))
     }
 

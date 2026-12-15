@@ -44,6 +44,7 @@ class SipCallDelegate(
     private var micProbeInFlight = false
     private var micProvenAlive = false
     private var micGiveUpLogged = false
+    @Volatile private var lastObservedCaptureLevel = 0L
     private var watchdogTicks = 0
     private var lastReclaimAtMs = 0L
     // Last codec detected for this call — used to avoid redundant state updates.
@@ -70,7 +71,10 @@ class SipCallDelegate(
                 )
                 if (drifted && canRepair) {
                     log("AUDIO WATCHDOG: mode was ${audioManager.mode}, reclaiming VoIP capture path", false)
-                    SipEngine.audioRouter?.reclaimVoipCapture()
+                    SipEngine.audioRouter?.reclaimVoipCapture(
+                        forceReroute = false,
+                        micDead = lastObservedCaptureLevel <= MicHealthPolicy.DEAD_FLOOR_MAX
+                    )
                 }
                 if (MicHealthPolicy.shouldClearOsMicMute(
                         userMuted = session?.isMuted == true,
@@ -94,9 +98,9 @@ class SipCallDelegate(
                     reclaimAndReopen(liveCallId, alternateDevice = false, tag = "MIC RECLAIM #$micReclaims")
                 }
                 watchdogTicks++
-                // Every third tick (~2.1s): avoids hammering active streams while still
-                // catching true digital silence / mode theft quickly.
-                if (session != null && session.state == CallState.CONFIRMED && watchdogTicks % 3 == 0) {
+                // Probe every 1.4s until speech proves capture live, then back off to 2.1s.
+                val checkEveryTicks = if (micProvenAlive) 3 else 2
+                if (session != null && session.state == CallState.CONFIRMED && watchdogTicks % checkEveryTicks == 0) {
                     checkMicHealth(session)
                 }
             } catch (e: Throwable) {
@@ -113,16 +117,24 @@ class SipCallDelegate(
      * capture device. Only used while repairing a call that already lost the mic.
      */
     private fun reclaimAndReopen(callId: Int, alternateDevice: Boolean, tag: String) {
-        val isSystemManaged = _callSession.value?.isSystemDialerManaged == true
-        if (!isSystemManaged) {
+        val session = _callSession.value
+        val isSystemManaged = session?.isSystemDialerManaged == true
+        val micDead = lastObservedCaptureLevel <= MicHealthPolicy.DEAD_FLOOR_MAX
+        val onSpeakerOrBt = session?.isSpeaker == true ||
+            (SipEngine.audioRouter?.isBluetoothConnected() == true)
+        val allowModeReset = !isSystemManaged || (micDead && !onSpeakerOrBt)
+        if (allowModeReset) {
             audioManager.mode = AudioManager.MODE_NORMAL
         }
         mainHandler.postDelayed({
-            SipEngine.audioRouter?.reclaimVoipCapture(forceReroute = !isSystemManaged)
+            SipEngine.audioRouter?.reclaimVoipCapture(
+                forceReroute = allowModeReset,
+                micDead = micDead
+            )
             SipEngine.repairCallAudio(callId, alternateCaptureDevice = alternateDevice) { outcome ->
                 log("$tag: $outcome", false)
             }
-        }, if (isSystemManaged) 0L else 150L)
+        }, if (allowModeReset) 150L else 0L)
     }
 
     /** Starts Voxa's own AudioRecord feeding the call, bypassing the device capture path. */
@@ -144,14 +156,20 @@ class SipCallDelegate(
     private fun ensureMicPathRebuilt(callId: Int) {
         val live = _callSession.value ?: return
         if (live.callId != callId || live.state != CallState.CONFIRMED || live.isMuted) return
-        if (live.isSystemDialerManaged && audioManager.mode == AudioManager.MODE_IN_COMMUNICATION) return
+        val micDead = lastObservedCaptureLevel <= MicHealthPolicy.DEAD_FLOOR_MAX
+        val onSpeakerOrBt = live.isSpeaker || (SipEngine.audioRouter?.isBluetoothConnected() == true)
+        if (live.isSystemDialerManaged &&
+            audioManager.mode == AudioManager.MODE_IN_COMMUNICATION &&
+            (!micDead || onSpeakerOrBt)
+        ) return
         if (micProvenAlive || micRepairsDone > 0 || micReclaims > 0) return
         micReclaims++
         // Count the rebuild as the first rung so the level-driven ladder does not
         // repeat the same reopen and moves straight to another input device.
         micRepairsDone++
+        micSilentSamples = 0
         lastReclaimAtMs = SystemClock.elapsedRealtime()
-        log("MIC WATCHDOG: capture never proven alive 4s after CONFIRMED — rebuilding VoIP audio path", true)
+        log("MIC WATCHDOG: capture still dead ($lastObservedCaptureLevel) after CONFIRMED — rebuilding VoIP audio path", true)
         reclaimAndReopen(callId, alternateDevice = false, tag = "MIC REBUILD")
     }
 
@@ -173,6 +191,7 @@ class SipCallDelegate(
                 return@probeCallAudioLevels
             }
             if (levels == null) return@probeCallAudioLevels
+            lastObservedCaptureLevel = levels.captureLevel
             val captureAlive = levels.captureLevel >= MicHealthPolicy.CAPTURE_ALIVE_MIN
             val micAlive = MicHealthPolicy.isMicAlive(
                 captureLevel = levels.captureLevel,
@@ -195,11 +214,18 @@ class SipCallDelegate(
                 return@probeCallAudioLevels
             }
             if (micAlive) {
-                micProvenAlive = true
+                val provenNow = MicHealthPolicy.shouldProveMicAlive(
+                    captureLevel = levels.captureLevel,
+                    outgoingLevel = levels.outgoingLevel,
+                    inAppCaptureActive = SipEngine.isInAppCaptureActive
+                )
+                if (provenNow) {
+                    micProvenAlive = true
+                }
                 if (micSilentSamples > 0) {
                     log(
                         "MIC HEALTH: mic is back (capture=${levels.captureLevel}, " +
-                            "outgoing=${levels.outgoingLevel}, inApp=${SipEngine.isInAppCaptureActive})",
+                            "outgoing=${levels.outgoingLevel}, inApp=${SipEngine.isInAppCaptureActive}, proven=$micProvenAlive)",
                         false
                     )
                 }
@@ -271,6 +297,7 @@ class SipCallDelegate(
         micReclaims = 0
         micGiveUpLogged = false
         micProvenAlive = false
+        lastObservedCaptureLevel = 0L
         lastReclaimAtMs = 0L
         log("AUDIO WATCHDOG: started", false)
         mainHandler.post(audioWatchdog)
@@ -542,6 +569,29 @@ class SipCallDelegate(
                     startAudioWatchdog()
                 }
 
+                // Notify Telecom before promoting foreground type / restarting capture on
+                // CONFIRMED so Android 14+ sees the active Telecom connection when granting
+                // microphone eligibility and so any Telecom HAL transition settles first.
+                SipConnectionService.getConnection(currentCallId)?.let { conn ->
+                    try {
+                        when (newState) {
+                            CallState.CONFIRMED -> conn.markConfirmedWithHold()
+                            // In Android Telecom, setRinging() is EXCLUSIVELY for incoming calls.
+                            // Outgoing calls receiving SIP 180/183 (EARLY) must stay in DIALING state;
+                            // calling setRinging() on an outgoing call confuses Google Phone into
+                            // treating it like an incoming ringing call.
+                            CallState.EARLY -> if (_callSession.value?.direction == CallDirection.OUTGOING) {
+                                conn.setDialing()
+                            }
+                            CallState.CONNECTING -> conn.setDialing()
+                            else -> {}
+                        }
+                        log("ONCALLSTATE ELSE: callId=$currentCallId telecom connection updated to $newState", false)
+                    } catch (e: Throwable) {
+                        log("Failed to update telecom connection state: ${e.message}", true)
+                    }
+                } ?: log("ONCALLSTATE ELSE: callId=$currentCallId no telecom connection found", false)
+
                 if (newState == CallState.CONFIRMED) {
                     log("ONCALLSTATE: Call confirmed, ensuring audio path is active", false)
                     // The in-app capture fallback used to start here whenever a previous
@@ -587,6 +637,7 @@ class SipCallDelegate(
                         micReclaims = 0
                         micGiveUpLogged = false
                         micProvenAlive = false
+                        lastObservedCaptureLevel = 0L
                         // Probe the CALL media, not the playback device: the call's own
                         // tx level is what the far end receives. The previous probe read
                         // playbackDevMedia, which measures how loud *we* hear them and
@@ -598,27 +649,33 @@ class SipCallDelegate(
                                     log("MIC PROBE: levels unavailable for callId=$probeCallId", false)
                                     return@probeCallAudioLevels
                                 }
+                                lastObservedCaptureLevel = levels.captureLevel
                                 val micAlive = MicHealthPolicy.isMicAlive(
                                     captureLevel = levels.captureLevel,
                                     outgoingLevel = levels.outgoingLevel,
                                     inAppCaptureActive = SipEngine.isInAppCaptureActive
                                 )
-                                if (micAlive) {
+                                val provenNow = MicHealthPolicy.shouldProveMicAlive(
+                                    captureLevel = levels.captureLevel,
+                                    outgoingLevel = levels.outgoingLevel,
+                                    inAppCaptureActive = SipEngine.isInAppCaptureActive
+                                )
+                                if (provenNow) {
                                     micProvenAlive = true
                                 }
                                 log(
                                     "MIC PROBE: capture=${levels.captureLevel} " +
                                         "outgoing=${levels.outgoingLevel} " +
                                         "remote=${levels.remoteLevel} " +
-                                        "device=${levels.captureDeviceName}(${levels.captureDevice})",
+                                        "device=${levels.captureDeviceName}(${levels.captureDevice}) proven=$provenNow",
                                     !micAlive
                                 )
                             }
-                        }, 2500)
+                        }, 2000)
                         // Safety net for OEM builds that never report the audio-mode
-                        // change: if the mic still cannot be proven alive, rebuild the
-                        // capture path once while the call is up.
-                        mainHandler.postDelayed({ ensureMicPathRebuilt(probeCallId) }, 4000)
+                        // change or trap Telecom capture in digital silence: rebuild once
+                        // while the call is still young if capture stays dead.
+                        mainHandler.postDelayed({ ensureMicPathRebuilt(probeCallId) }, 3500)
                         mainHandler.post {
                             if (_callSession.value?.isSystemDialerManaged != true) {
                                 SipEngine.audioRouter?.routeAudioToDefault()
@@ -628,26 +685,6 @@ class SipCallDelegate(
                         log("Failed to verify audio setup on CONFIRMED: ${e.message}", true)
                     }
                 }
-
-                SipConnectionService.getConnection(currentCallId)?.let { conn ->
-                    try {
-                        when (newState) {
-                            CallState.CONFIRMED -> conn.markConfirmedWithHold()
-                            // In Android Telecom, setRinging() is EXCLUSIVELY for incoming calls.
-                            // Outgoing calls receiving SIP 180/183 (EARLY) must stay in DIALING state;
-                            // calling setRinging() on an outgoing call confuses Google Phone into
-                            // treating it like an incoming ringing call.
-                            CallState.EARLY -> if (_callSession.value?.direction == CallDirection.OUTGOING) {
-                                conn.setDialing()
-                            }
-                            CallState.CONNECTING -> conn.setDialing()
-                            else -> {}
-                        }
-                        log("ONCALLSTATE ELSE: callId=$currentCallId telecom connection updated to $newState", false)
-                    } catch (e: Throwable) {
-                        log("Failed to update telecom connection state: ${e.message}", true)
-                    }
-                } ?: log("ONCALLSTATE ELSE: callId=$currentCallId no telecom connection found", false)
             }
         } catch (e: Throwable) {
             log("ONCALLSTATE EXCEPTION: callId=$currentCallId error=${e.message}", true)

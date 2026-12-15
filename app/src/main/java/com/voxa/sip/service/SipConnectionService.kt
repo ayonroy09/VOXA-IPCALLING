@@ -577,6 +577,9 @@ class SipConnection(
             else -> AudioDeviceMode.EARPIECE
         }
         SipEngine.setConfirmedAudioRoute(mode)
+        if (callId >= 0 && !isDestroyed) {
+            SipService.ensureActiveCallForegroundNow(reopenCallAudioIfPromoted = true)
+        }
         if (isSystemManaged) {
             SipAudioController.setSpeaker(mode == AudioDeviceMode.SPEAKER)
             val routeChanged = previousRoute != -1 && previousRoute != route

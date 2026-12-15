@@ -16,6 +16,7 @@ import com.voxa.sip.data.model.CallDirection
 import com.voxa.sip.data.model.CallState
 import com.voxa.sip.data.model.RegStatus
 import com.voxa.sip.data.repository.AccountRepository
+import com.voxa.sip.util.SipLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,9 +39,9 @@ class SipService : Service() {
          * Promotes the live [SipService] instance synchronously to active-call foreground
          * types (`phoneCall | microphone` on API 34+) before PJSIP opens its AudioRecord.
          */
-        fun ensureActiveCallForegroundNow() {
+        fun ensureActiveCallForegroundNow(reopenCallAudioIfPromoted: Boolean = false) {
             val inst = liveInstance ?: return
-            inst.promoteCallAudioForegroundNow()
+            inst.promoteCallAudioForegroundNow(reopenCallAudioIfPromoted)
         }
 
         fun startKeepAliveFromBackground(context: Context) {
@@ -1065,15 +1066,38 @@ class SipService : Service() {
         }
     }
 
-    internal fun promoteCallAudioForegroundNow() {
+    internal fun promoteCallAudioForegroundNow(reopenCallAudioIfPromoted: Boolean = false) {
         val activeType = ForegroundServiceTypes.activeCallType(Build.VERSION.SDK_INT)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            if (lastForegroundType == activeType) return
+        var previousType = 0
+        var currentType = 0
+        synchronized(foregroundLock) {
+            previousType = lastForegroundType
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && lastForegroundType == activeType) {
+                return
+            }
+            try {
+                updateForegroundType(activeType)
+            } catch (e: Throwable) {
+                Log.w("SipService", "promoteCallAudioForegroundNow failed: ${e.message}")
+                SipLogger.log("SipService", "promoteCallAudioForegroundNow failed: ${e.message}")
+            }
+            currentType = lastForegroundType
         }
-        try {
-            updateForegroundType(activeType)
-        } catch (e: Throwable) {
-            Log.w("SipService", "promoteCallAudioForegroundNow failed: ${e.message}")
+        val gainedMicrophone =
+            (previousType and ForegroundServiceTypes.TYPE_MICROPHONE) == 0 &&
+                (currentType and ForegroundServiceTypes.TYPE_MICROPHONE) != 0
+        if (reopenCallAudioIfPromoted && gainedMicrophone) {
+            val activeSession = SipEngine.callSession.value
+            if (activeSession != null && activeSession.callId >= 0 &&
+                activeSession.state != CallState.DISCONNECTED
+            ) {
+                SipLogger.log(
+                    "SipService",
+                    "FGS promoted $previousType -> $currentType (mic granted) — reopening call audio"
+                )
+                SipEngine.forceAudioDevicesForCall()
+                SipEngine.reconnectAudioPathForCall(activeSession.callId)
+            }
         }
     }
 
@@ -1108,8 +1132,16 @@ class SipService : Service() {
                         }
                         lastForegroundType = initialType
                         Log.d("SipService", "Started FGS with type $initialType")
+                        SipLogger.log(
+                            "SipService",
+                            "FGS started: type=$initialType (callInProgress=$callInProgress)"
+                        )
                     } catch (e: Exception) {
                         Log.w("SipService", "Failed to start FGS with type $initialType: ${e.message}")
+                        SipLogger.log(
+                            "SipService",
+                            "FGS start type=$initialType failed (${e.javaClass.simpleName}: ${e.message})"
+                        )
                         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                             startForeground(NOTIF_ID_SERVICE, notification)
                             lastForegroundType = 0
@@ -1133,9 +1165,9 @@ class SipService : Service() {
                     // dialog and the far-end audio. Degrade to the non-while-in-use phoneCall
                     // type (real PHONE_CALL=4) so the process survives the refused promotion
                     // and can still promote to phoneCall|microphone on CONFIRMED/answer.
+                    val fallbackType = ForegroundServiceTypes.activeCallFallbackType(Build.VERSION.SDK_INT)
                     try {
                         val notification = buildServiceNotification(this)
-                        val fallbackType = ForegroundServiceTypes.activeCallFallbackType(Build.VERSION.SDK_INT)
                         if (fallbackType != 0) {
                             androidx.core.app.ServiceCompat.startForeground(
                                 this,
@@ -1151,9 +1183,17 @@ class SipService : Service() {
                             "SipService",
                             "Fell back to phoneCall ($fallbackType) foreground promotion to keep the call alive"
                         )
+                        SipLogger.log(
+                            "SipService",
+                            "FGS fallback: type=$fallbackType (mic permission/FGS blocked for active call)"
+                        )
                         return
                     } catch (fallbackError: Throwable) {
                         Log.e("SipService", "phoneCall foreground fallback failed", fallbackError)
+                        SipLogger.log(
+                            "SipService",
+                            "FGS fallback type=$fallbackType failed: ${fallbackError.message}"
+                        )
                     }
                 }
                 // Never stay alive as a service started via startForegroundService()
@@ -1185,8 +1225,13 @@ class SipService : Service() {
                         startForeground(NOTIF_ID_SERVICE, notification, type)
                     }
                     lastForegroundType = type
+                    SipLogger.log("SipService", "FGS updated to type=$type")
                 } catch (e: Exception) {
                     Log.w("SipService", "Failed to update FGS type to $type: ${e.message}")
+                    SipLogger.log(
+                        "SipService",
+                        "FGS update to type=$type failed (${e.javaClass.simpleName}: ${e.message})"
+                    )
                     if (type == ForegroundServiceTypes.activeCallType(Build.VERSION.SDK_INT)) {
                         val fallback = ForegroundServiceTypes.activeCallFallbackType(Build.VERSION.SDK_INT)
                         if (fallback != 0 && fallback != type && lastForegroundType != fallback) {
@@ -1198,8 +1243,16 @@ class SipService : Service() {
                                     fallback
                                 )
                                 lastForegroundType = fallback
+                                SipLogger.log(
+                                    "SipService",
+                                    "FGS update fell back to type=$fallback"
+                                )
                             } catch (fallbackError: Exception) {
                                 Log.e("SipService", "Fallback FGS type update to $fallback failed", fallbackError)
+                                SipLogger.log(
+                                    "SipService",
+                                    "FGS update fallback to $fallback failed: ${fallbackError.message}"
+                                )
                             }
                         }
                     }

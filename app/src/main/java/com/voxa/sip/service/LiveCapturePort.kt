@@ -39,6 +39,17 @@ internal object LivePcm {
         ring.readInto(samples)
         return samples
     }
+
+    /** True when every PCM sample is digital silence (`-1..1`), used to detect dead HAL sources. */
+    fun isZeroAmplitudeChunk(samples: ShortArray, count: Int): Boolean {
+        val limit = count.coerceAtMost(samples.size)
+        if (limit <= 0) return true
+        for (i in 0 until limit) {
+            val v = samples[i].toInt()
+            if (v > 1 || v < -1) return false
+        }
+        return true
+    }
 }
 
 /**
@@ -121,9 +132,55 @@ class LiveCapturePort(
 
     private val ring = PcmRingBuffer(LivePcm.RING_BYTES)
 
-    private var audioRecord: AudioRecord? = null
+    private val recorderLock = Any()
+    @Volatile private var audioRecord: AudioRecord? = null
     private var readerThread: Thread? = null
     @Volatile private var running = false
+
+    private fun mapAudioSource(name: String): Int = when (name) {
+        "MIC" -> MediaRecorder.AudioSource.MIC
+        "VOICE_COMMUNICATION" -> MediaRecorder.AudioSource.VOICE_COMMUNICATION
+        "VOICE_RECOGNITION" -> MediaRecorder.AudioSource.VOICE_RECOGNITION
+        "CAMCORDER" -> MediaRecorder.AudioSource.CAMCORDER
+        else -> MediaRecorder.AudioSource.VOICE_COMMUNICATION
+    }
+
+    private fun openRecorder(startIndex: Int, minBuf: Int): Pair<Int, AudioRecord>? {
+        for (idx in startIndex until CaptureSourcePolicy.SOURCES.size) {
+            val sourceName = CaptureSourcePolicy.SOURCES[idx]
+            val rec = try {
+                @SuppressLint("MissingPermission")
+                AudioRecord(
+                    mapAudioSource(sourceName),
+                    LivePcm.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, LivePcm.RING_BYTES * 2)
+                )
+            } catch (e: Throwable) {
+                onLog("LiveCapturePort: AudioRecord($sourceName) create failed: ${e.message}", true)
+                continue
+            }
+            if (rec.state != AudioRecord.STATE_INITIALIZED) {
+                rec.release()
+                onLog("LiveCapturePort: AudioRecord($sourceName) not initialized", true)
+                continue
+            }
+            try {
+                rec.startRecording()
+                if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                    rec.release()
+                    onLog("LiveCapturePort: AudioRecord($sourceName) did not enter recording state", true)
+                    continue
+                }
+            } catch (e: Throwable) {
+                try { rec.release() } catch (_: Throwable) {}
+                onLog("LiveCapturePort: startRecording($sourceName) failed: ${e.message}", true)
+                continue
+            }
+            onLog("LiveCapturePort: capturing from source=$sourceName", false)
+            return idx to rec
+        }
+        return null
+    }
 
     fun start(): Boolean {
         if (running) return true
@@ -134,51 +191,31 @@ class LiveCapturePort(
             onLog("LiveCapturePort: minBufferSize failed ($minBuf)", true)
             return false
         }
-        val rec = try {
-            @SuppressLint("MissingPermission")
-            AudioRecord(
-                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                LivePcm.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, LivePcm.RING_BYTES * 2)
-            )
-        } catch (e: Throwable) {
-            onLog("LiveCapturePort: AudioRecord create failed: ${e.message}", true)
-            return false
+        val opened = openRecorder(0, minBuf) ?: return false
+        synchronized(recorderLock) {
+            audioRecord = opened.second
         }
-        if (rec.state != AudioRecord.STATE_INITIALIZED) {
-            rec.release()
-            onLog("LiveCapturePort: AudioRecord not initialized", true)
-            return false
-        }
-        try {
-            rec.startRecording()
-            if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-                rec.release()
-                onLog("LiveCapturePort: AudioRecord did not enter recording state", true)
-                return false
-            }
-        } catch (e: Throwable) {
-            try { rec.release() } catch (_: Throwable) {}
-            onLog("LiveCapturePort: startRecording failed: ${e.message}", true)
-            return false
-        }
-        audioRecord = rec
         running = true
-        readerThread = Thread({ pumpLoop(rec) }, "voxa-live-capture").apply {
+        readerThread = Thread({ pumpLoop(opened.first, opened.second, minBuf) }, "voxa-live-capture").apply {
             priority = Thread.MAX_PRIORITY
             start()
         }
         return true
     }
 
-    private fun pumpLoop(rec: AudioRecord) {
+    private fun pumpLoop(initialIndex: Int, initialRec: AudioRecord, minBuf: Int) {
         val shortChunk = ShortArray(LivePcm.FRAME_BYTES / 2)
         val byteChunk = ByteArray(LivePcm.FRAME_BYTES)
+        var sourceIndex = initialIndex
+        var currentRec = initialRec
+        var consecutiveZeroFrames = 0
+        var silentWindows = 0
+        var exhaustedLogged = false
         try {
             while (running) {
                 var read = 0
                 while (read < shortChunk.size && running) {
-                    val n = rec.read(shortChunk, read, shortChunk.size - read)
+                    val n = currentRec.read(shortChunk, read, shortChunk.size - read)
                     if (n <= 0) break
                     read += n
                 }
@@ -189,6 +226,52 @@ class LiveCapturePort(
                     byteChunk[2 * i + 1] = ((s shr 8) and 0xff).toByte()
                 }
                 ring.write(byteChunk, read * 2)
+
+                if (!LivePcm.isZeroAmplitudeChunk(shortChunk, read)) {
+                    consecutiveZeroFrames = 0
+                    silentWindows = 0
+                } else {
+                    consecutiveZeroFrames++
+                    // 25 x 20ms = ~500ms of unbroken digital zeros triggers CaptureSourcePolicy.
+                    if (consecutiveZeroFrames >= 25) {
+                        consecutiveZeroFrames = 0
+                        val decision = CaptureSourcePolicy.decide(sourceIndex, silentWindows)
+                        when (decision.action) {
+                            CaptureSourcePolicy.Action.KEEP -> silentWindows++
+                            CaptureSourcePolicy.Action.RESTART_NEXT_SOURCE -> {
+                                silentWindows = 0
+                                if (!exhaustedLogged) {
+                                    onLog("LiveCapturePort: ${decision.reason}", true)
+                                    val next = openRecorder(decision.nextSourceIndex, minBuf)
+                                    if (next != null) {
+                                        val (nextIdx, newRec) = next
+                                        val oldRec = synchronized(recorderLock) {
+                                            if (!running) null
+                                            else audioRecord.also { audioRecord = newRec }
+                                        }
+                                        if (!running) {
+                                            try { newRec.stop() } catch (_: Throwable) {}
+                                            try { newRec.release() } catch (_: Throwable) {}
+                                            break
+                                        }
+                                        try { oldRec?.stop() } catch (_: Throwable) {}
+                                        try { oldRec?.release() } catch (_: Throwable) {}
+                                        currentRec = newRec
+                                        sourceIndex = nextIdx
+                                    } else {
+                                        exhaustedLogged = true
+                                    }
+                                }
+                            }
+                            CaptureSourcePolicy.Action.EXHAUSTED -> {
+                                if (!exhaustedLogged) {
+                                    exhaustedLogged = true
+                                    onLog("LiveCapturePort: ${decision.reason}", true)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         } catch (_: Throwable) {
         }
@@ -216,10 +299,11 @@ class LiveCapturePort(
     fun stop() {
         running = false
         // Unblock a read() that is waiting for the first chunk, then let the thread exit.
-        try { audioRecord?.stop() } catch (_: Throwable) {}
+        val activeRec = synchronized(recorderLock) { audioRecord }
+        try { activeRec?.stop() } catch (_: Throwable) {}
         try { readerThread?.join(1500) } catch (_: Throwable) {}
         readerThread = null
-        try { audioRecord?.release() } catch (_: Throwable) {}
-        audioRecord = null
+        val remaining = synchronized(recorderLock) { audioRecord.also { audioRecord = null } }
+        try { remaining?.release() } catch (_: Throwable) {}
     }
 }

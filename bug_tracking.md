@@ -1,4 +1,9 @@
-# Voxa Bug Tracker (v4.7.6)
+# Voxa Bug Tracker (v4.7.7)
+
+## Resolved (v4.7.7 Dead-Mic Noise Blip, Telecom Promotion Order & Multi-Source Fallback)
+- [x] `MicHealthPolicy.isMicAlive()` treating `capture=7, outgoing=7` dead-mic resampler/DC blips amidst zeros as recovered audio (resetting `micSilentSamples` and locking `micProvenAlive = true`) and `v4.7.6` blocking dead-mic earpiece reroute on Google Phone calls → added `DEAD_FLOOR_MAX = 15L` + `SPEECH_PROVEN_MIN = 40L` (`shouldProveMicAlive()`), tightened `SILENT_SAMPLES_BEFORE_REPAIR = 3`, polled `1.4s` until speech proven, and allowed `v4.6.1`-style earpiece `MODE_NORMAL` + `communicationDevice` recovery on `SYSTEM_DIALER` calls only when `micDead && !onSpeakerOrBluetooth`
+- [x] `SipCallDelegate` calling `SipService.ensureActiveCallForegroundNow()` & `forceAudioDevicesForCall()` before `conn.markConfirmedWithHold()` (`setActive()`) + missing capture reopen after delayed `4 -> 132` FGS promotion + silent `SipService`/`SipAudioRouter` diagnostics → ordered `markConfirmedWithHold()` first on `CONFIRMED`, added `onCallAudioStateChanged` foreground retry with audio reopen, and mirrored FGS/audio-route logs to `SipLogger`
+- [x] `LiveCapturePort` hardcoded to `MediaRecorder.AudioSource.VOICE_COMMUNICATION` even when PJSIP's dead stream holds that source → wired `CaptureSourcePolicy` rotation (`MIC` → `VOICE_COMMUNICATION` → `VOICE_RECOGNITION` → `CAMCORDER`) with `LivePcm.isZeroAmplitudeChunk()` monitoring
 
 ## Resolved (v4.7.6 Forensic Regression Recovery)
 - [x] Corrupted `ForegroundServiceTypes` bitmasks (`TYPE_PHONE_CALL = 16` [`CONNECTED_DEVICE`] instead of `4`; `TYPE_DATA_SYNC = 4096` instead of `1`) causing `IllegalArgumentException` on every API 34+ call promotion (`stopSelf()` / dropped `TYPE_MICROPHONE` leaving background `AudioRecord` silenced by OS) → fixed to real `ServiceInfo` bitmasks (`1`, `4`, `128`, `1073741824`) with `activeCallFallbackType()` (`4`) and synchronous `SipService.ensureActiveCallForegroundNow()` promotion before opening capture
