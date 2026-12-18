@@ -162,12 +162,12 @@ class SipViewModel(app: Application) : AndroidViewModel(app) {
     fun setCallIntegrationMode(context: Context, mode: CallIntegrationMode) = viewModelScope.launch {
         repo.setCallIntegrationMode(mode)
         val acc = activeAccount.value
+        val syncLog = repo.syncSystemCallLog.first()
         TelecomHelper.registerPhoneAccount(
             context.applicationContext,
             mode,
-            syncSystemCallLog.value,
-            accountLabel = acc?.displayName?.ifBlank { "${acc.username}@${acc.domain}" },
-            sipAddress = acc?.let { "${it.username}@${it.domain}" }
+            syncLog,
+            acc
         )
     }
 
@@ -182,12 +182,22 @@ class SipViewModel(app: Application) : AndroidViewModel(app) {
     fun setSyncSystemCallLog(context: Context, enabled: Boolean) = viewModelScope.launch {
         repo.setSyncSystemCallLog(enabled)
         val acc = activeAccount.value
+        val mode = repo.callIntegrationMode.first()
+        TelecomHelper.registerPhoneAccount(
+            context.applicationContext,
+            mode,
+            enabled,
+            acc
+        )
+    }
+
+    fun ensureSystemPhoneAccountRegistered(context: Context) {
+        val acc = activeAccount.value
         TelecomHelper.registerPhoneAccount(
             context.applicationContext,
             callIntegrationMode.value,
-            enabled,
-            accountLabel = acc?.displayName?.ifBlank { "${acc.username}@${acc.domain}" },
-            sipAddress = acc?.let { "${it.username}@${it.domain}" }
+            syncSystemCallLog.value,
+            acc
         )
     }
 
@@ -272,8 +282,7 @@ class SipViewModel(app: Application) : AndroidViewModel(app) {
                 appCtx,
                 CallIntegrationMode.DISABLED,
                 true,
-                accountLabel = acc?.displayName?.ifBlank { "${acc.username}@${acc.domain}" },
-                sipAddress = acc?.let { "${it.username}@${it.domain}" }
+                acc
             )
         }
     }

@@ -26,4 +26,43 @@ object PhoneAccountRegistrationPolicy {
         val clean = accountLabel?.trim()?.takeIf { it.isNotEmpty() && !it.equals(appName, ignoreCase = true) }
         return if (clean == null) appName else "$appName ($clean)"
     }
+
+    /** Canonical SIP URI (`user@domain` or `voxa@voxa.sip`) and display label across all callers. */
+    fun resolveAccountIdentity(
+        appName: String,
+        displayName: String?,
+        username: String?,
+        domain: String?
+    ): Pair<String, String> {
+        val label = phoneAccountLabel(appName, displayName)
+        val user = username?.trim().orEmpty()
+        val host = domain?.trim().orEmpty()
+        val sipAddr = if (user.isNotEmpty() && host.isNotEmpty()) "$user@$host" else "voxa@voxa.sip"
+        return label to sipAddr
+    }
+
+    /**
+     * True when the live Telecom PhoneAccount already matches our desired definition, so
+     * re-calling `TelecomManager.registerPhoneAccount()` would be a redundant broadcast that
+     * can trigger OEM dialers to reset "Ask every time" SIM preferences back to default.
+     */
+    fun isRegistrationUnchanged(
+        existingPresent: Boolean,
+        existingCapabilities: Int,
+        expectedCapabilities: Int,
+        existingLabel: String?,
+        expectedLabel: String,
+        existingAddress: String?,
+        expectedAddress: String,
+        existingSubscriptionAddress: String?,
+        expectedSubscriptionAddress: String,
+        existingSkipCallLogging: Boolean,
+        expectedSkipCallLogging: Boolean
+    ): Boolean =
+        existingPresent &&
+            existingCapabilities == expectedCapabilities &&
+            existingLabel == expectedLabel &&
+            existingAddress == expectedAddress &&
+            existingSubscriptionAddress == expectedSubscriptionAddress &&
+            existingSkipCallLogging == expectedSkipCallLogging
 }

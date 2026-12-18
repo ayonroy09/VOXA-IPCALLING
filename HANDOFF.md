@@ -1,7 +1,23 @@
-# Voxa v4.7.7 — Agent Handoff Summary
+# Voxa v4.7.8 — Agent Handoff Summary
 
-**Last Verified Build:** `:app:testDebugUnitTest` (87/87 tests, 0 failures), `:app:assembleDebug`, `:app:lintDebug` — exit 0
-**Package / Version:** `com.voxa.sip` — `versionCode 477`, `versionName "4.7.7"`
+**Last Verified Build:** `:app:testDebugUnitTest` (89/89 tests, 0 failures), `:app:assembleDebug`, `:app:lintDebug` — exit 0
+**Package / Version:** `com.voxa.sip` — `versionCode 478`, `versionName "4.7.8"`
+
+---
+
+## Session: Google Dialer "Ask Every Time" Reset & Deep TX Audio Parity → 4.7.8 (2026-12-18)
+
+Resolved two root-cause failures compared directly against `v4.6.1` (`9a012de`):
+
+- **Google Dialer "Ask Every Time" Switching Back to Default SIM (`PhoneAccountRegistrationPolicy.kt`, `TelecomHelper.kt`, `VoxaApplication.kt`, `SipService.kt`, `SipViewModel.kt`, `CallIntegrationSettingsScreen.kt`):**
+  - Previously `VoxaApplication`, `SipService` (including background Doze/keepalive restarts), `SipViewModel`, and `CallIntegrationSettingsScreen` unconditionally called `TelecomManager.registerPhoneAccount(...)` or `unregisterPhoneAccount(...)` — and passed inconsistent labels/addresses (`CallIntegrationSettingsScreen` passed `null` overwriting the SIP URI with `voxa@voxa.sip`, `SipViewModel` formatted blank names differently, and `DISABLED` mode sent blind unregisters on every start).
+  - Re-registering/mutating `CAPABILITY_CALL_PROVIDER` accounts in the background triggers Android Telecom `PHONE_ACCOUNT_REGISTERED` / `PHONE_ACCOUNTS_CHANGED` broadcasts, causing Google Dialer / OEM SIM managers to reset *"Make calls with: Ask every time"* back to the physical default SIM.
+  - Added `PhoneAccountRegistrationPolicy.isRegistrationUnchanged()` + `resolveAccountIdentity()`, made `TelecomHelper.registerPhoneAccount()` strictly idempotent against live `TelecomManager.getPhoneAccount(handle)` (no-op when unchanged; unregisters only if handle actually exists), fixed `SipViewModel.setSyncSystemCallLog` to read `repo.callIntegrationMode.first()` instead of stale `SharingStarted.Eagerly` default `DISABLED`, and added `TelecomHelper.ensureInitialized(context)` for cold-start `SipConnectionService` calls.
+- **Unbroken FGS Promotion-to-Capture Reopen & Unproven Dead-HAL Noise Floor Recovery (`SipService.kt`, `SipCallDelegate.kt`, `SipConnectionService.kt`, `MicHealthPolicy.kt`, `SipAudioRouter.kt`, `LiveCapturePort.kt`):**
+  - Replaced all 4 direct `updateForegroundType(activeType)` calls in `SipService.observeCallState()` and `prepareCallAudioPath()` with `promoteCallAudioForegroundNow(reopenCallAudioIfPromoted = true)`, removed synchronous pre-return FGS mic downgrade inside `SipConnectionService.onCreateOutgoingConnection()`, and added a `+350 ms` post-`CONFIRMED` promotion check so any async `4 -> 132` (`PHONE_CALL | MICROPHONE`) upgrade immediately reopens PJSIP capture instead of leaving an OS-silenced `AudioRecord`.
+  - Updated `MicHealthPolicy.isMicAlive()` / `decide()` to require `capture >= SPEECH_PROVEN_MIN (40)` before `micProvenAlive` is earned (fixing `16..35` dead-HAL floors such as `capture=26, outgoing=26` reported in live `dd8e856` logs while still protecting quiet listening pauses once speech is proven).
+  - Switched BT blocking check from passive `isBluetoothConnected()` (triggered by paired smartwatches/BLE devices) to `isBluetoothCommunicationActive()` + `confirmedAudioRoute == BLUETOOTH`, waited `150 ms` between `reclaimVoipCapture()`'s async `setCommunicationDevice()` and `repairCallAudio()`, and sped `LiveCapturePort` zero-frame source rotation (`15` frames = `300 ms` windows) with first-speech logging.
+- **Tests (`MicHealthPolicyTest.kt`, `IncomingCallFallbackPolicyTest.kt`):** Added unit tests covering unproven `capture=26` dead-HAL recovery vs proven listening pause preservation, plus `PhoneAccountRegistrationPolicy` idempotency (`89/89` passing across 10 suites).
 
 ---
 

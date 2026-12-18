@@ -88,8 +88,8 @@ fun FeaturesScreen(
     val features = listOf(
         FeatureGuideItem(
             title = "Voice & Google Phone Reliability Fix",
-            badge = "New in 4.7.7",
-            description = "Fixed Android 14+ foreground service types and Telecom audio promotion timing so microphone capture stays active on Google Phone and in-app calls, prevented dead-mic noise blips from cancelling repair, and added automatic multi-source fallback in Voxa's live capture bridge.",
+            badge = "New in 4.7.8",
+            description = "Made Google Phone Calling Account sync strictly idempotent so Android Telecom stops resetting \"Ask every time\" back to the default SIM, fixed background microphone FGS promotion to reopen call audio immediately on upgrade, caught 16–35 dead-HAL capture floors prior to first speech, and added audio-route settle timing during mic recovery.",
             icon = Icons.Default.PauseCircle,
             accent = VoxaEmerald,
             actionLabel = "Open All Settings",

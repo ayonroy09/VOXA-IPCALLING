@@ -120,9 +120,11 @@ class SipConnectionService : ConnectionService() {
                 ?.getBoolean("com.voxa.sip.EXTRA_IS_SYSTEM_MANAGED", false) == true
         if (explicit) return true
         val systemHandle = TelecomHelper.getSystemPhoneAccountHandle(applicationContext)
-        return request?.accountHandle == systemHandle ||
-            connectionManagerPhoneAccount == systemHandle ||
-            TelecomHelper.currentMode == CallIntegrationMode.SYSTEM_DIALER
+        if (request?.accountHandle == systemHandle || connectionManagerPhoneAccount == systemHandle) {
+            return true
+        }
+        TelecomHelper.ensureInitialized(applicationContext)
+        return TelecomHelper.currentMode == CallIntegrationMode.SYSTEM_DIALER
     }
 
     private fun applyVoxaStatusHint(connection: Connection, accountName: String? = null) {
@@ -179,7 +181,6 @@ class SipConnectionService : ConnectionService() {
             beginPendingDial()
         }
         SipService.prepareForCallAudio(applicationContext)
-        SipService.ensureActiveCallForegroundNow()
 
         // Guard against duplicate INVITE if direct call path won the race for the same destination
         val existingSession = SipEngine.callSession.value
@@ -384,7 +385,6 @@ class SipConnectionService : ConnectionService() {
         }
 
         SipService.prepareForCallAudio(applicationContext)
-        SipService.ensureActiveCallForegroundNow()
         val isSystemManaged = isSystemManagedRequest(connectionManagerPhoneAccount, request)
         Log.d(TAG, "onCreateIncomingConnection (systemManaged=$isSystemManaged)")
         val connection = SipConnection(isSystemManaged, applicationContext)
@@ -480,7 +480,7 @@ class SipConnection(
         if (isDestroyed) return
         Log.d("SipConnection", "onAnswer(id=$callId, systemManaged=$isSystemManaged)")
         appContext?.let { SipService.prepareForCallAudio(it) }
-        SipService.ensureActiveCallForegroundNow()
+        SipService.ensureActiveCallForegroundNow(reopenCallAudioIfPromoted = true)
         markConfirmedWithHold()
         connectionScope.launch {
             SipEngine.answerCall(callId)
@@ -532,7 +532,7 @@ class SipConnection(
         if (isDestroyed) return
         Log.d("SipConnection", "onUnhold(id=$callId)")
         appContext?.let { SipService.prepareForCallAudio(it) }
-        SipService.ensureActiveCallForegroundNow()
+        SipService.ensureActiveCallForegroundNow(reopenCallAudioIfPromoted = true)
         setActive()
         connectionScope.launch {
             SipAudioController.holdCall(false)

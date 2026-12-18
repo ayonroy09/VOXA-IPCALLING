@@ -54,10 +54,17 @@ internal object MicHealthPolicy {
      * When in-app capture fallback is active, PJSIP's capture device is detached so only
      * speech-level outgoing signal proves the fallback is delivering voice.
      */
-    fun isMicAlive(captureLevel: Long, outgoingLevel: Long, inAppCaptureActive: Boolean): Boolean =
-        captureLevel >= CAPTURE_ALIVE_MIN ||
-            (!inAppCaptureActive && captureLevel > DEAD_FLOOR_MAX && outgoingLevel > DEAD_FLOOR_MAX) ||
-            (inAppCaptureActive && outgoingLevel >= CAPTURE_ALIVE_MIN)
+    fun isMicAlive(
+        captureLevel: Long,
+        outgoingLevel: Long,
+        inAppCaptureActive: Boolean,
+        micProvenAlive: Boolean = true
+    ): Boolean = when {
+        captureLevel >= CAPTURE_ALIVE_MIN -> true
+        inAppCaptureActive -> outgoingLevel >= CAPTURE_ALIVE_MIN
+        !micProvenAlive -> captureLevel >= SPEECH_PROVEN_MIN
+        else -> captureLevel > DEAD_FLOOR_MAX && outgoingLevel > DEAD_FLOOR_MAX
+    }
 
     /**
      * Returns true only when observed energy is high enough to mark the call's mic as proven
@@ -80,12 +87,13 @@ internal object MicHealthPolicy {
         silentSamples: Int,
         repairsDone: Int,
         inAppCaptureActive: Boolean = false,
-        alternateInputAvailable: Boolean = true
+        alternateInputAvailable: Boolean = true,
+        micProvenAlive: Boolean = false
     ): Decision {
         if (muted) return Decision(ACTION_NONE, "muted by user")
         if (!callConfirmed) return Decision(ACTION_NONE, "call not confirmed")
         if (confirmedForMs < MIN_CONFIRMED_MS) return Decision(ACTION_NONE, "settling")
-        if (isMicAlive(captureLevel, outgoingLevel, inAppCaptureActive)) {
+        if (isMicAlive(captureLevel, outgoingLevel, inAppCaptureActive, micProvenAlive)) {
             return Decision(ACTION_NONE, "mic alive")
         }
         val needed = if (repairsDone == 0) SILENT_SAMPLES_BEFORE_REPAIR else SILENT_SAMPLES_AFTER_REPAIR

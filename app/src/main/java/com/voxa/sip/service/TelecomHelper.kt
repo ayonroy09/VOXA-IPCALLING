@@ -16,6 +16,11 @@ import android.telecom.TelecomManager
 import androidx.core.content.ContextCompat
 import com.voxa.sip.R
 import com.voxa.sip.data.model.CallIntegrationMode
+import com.voxa.sip.data.model.SipAccount
+import com.voxa.sip.data.repository.AccountRepository
+import com.voxa.sip.util.SipLogger
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 
 /**
  * Manages Android Telecom PhoneAccount registration and call handoff for both:
@@ -37,8 +42,50 @@ object TelecomHelper {
     private var lastRegisteredMode: CallIntegrationMode? = null
 
     @Volatile
+    private var modeInitialized: Boolean = false
+
+    @Volatile
     var syncSystemCallLog: Boolean = true
         private set
+
+    fun ensureInitialized(context: Context) {
+        if (modeInitialized) return
+        val appCtx = context.applicationContext
+        val (mode, syncLog, activeAcc) = runCatching {
+            val repo = AccountRepository(appCtx)
+            runBlocking {
+                val m = repo.callIntegrationMode.first()
+                val s = repo.syncSystemCallLog.first()
+                val accs = repo.savedAccounts.first()
+                val acc = accs.firstOrNull { it.isEnabled && it.isDefault } ?: accs.firstOrNull { it.isEnabled }
+                Triple(m, s, acc)
+            }
+        }.getOrNull() ?: return
+        if (!modeInitialized) {
+            registerPhoneAccount(appCtx, mode, syncLog, activeAcc)
+        }
+    }
+
+    fun registerPhoneAccount(
+        context: Context,
+        mode: CallIntegrationMode = currentMode,
+        syncCallLog: Boolean = syncSystemCallLog,
+        activeAccount: SipAccount?
+    ) {
+        val (resolvedLabel, resolvedAddress) = PhoneAccountRegistrationPolicy.resolveAccountIdentity(
+            appName = context.getString(R.string.app_name),
+            displayName = activeAccount?.displayName,
+            username = activeAccount?.username,
+            domain = activeAccount?.domain
+        )
+        registerPhoneAccount(
+            context = context,
+            mode = mode,
+            syncCallLog = syncCallLog,
+            accountLabel = resolvedLabel,
+            sipAddress = resolvedAddress
+        )
+    }
 
     fun getSystemPhoneAccountHandle(context: Context): PhoneAccountHandle {
         val componentName = ComponentName(context, SipConnectionService::class.java)
@@ -140,11 +187,20 @@ object TelecomHelper {
     ) {
         currentMode = mode
         syncSystemCallLog = syncCallLog
+        modeInitialized = true
         val telecomManager = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
 
+        fun unregisterIfPresent(handle: PhoneAccountHandle, label: String) {
+            val existing = runCatching { telecomManager.getPhoneAccount(handle) }.getOrNull() ?: return
+            try {
+                telecomManager.unregisterPhoneAccount(existing.accountHandle)
+                SipLogger.log(TAG, "Unregistered $label PhoneAccount")
+            } catch (_: Throwable) {}
+        }
+
         if (mode == CallIntegrationMode.DISABLED) {
-            try { telecomManager.unregisterPhoneAccount(getSystemPhoneAccountHandle(context)) } catch (_: Throwable) {}
-            try { telecomManager.unregisterPhoneAccount(getSelfManagedPhoneAccountHandle(context)) } catch (_: Throwable) {}
+            unregisterIfPresent(getSystemPhoneAccountHandle(context), "SYSTEM_DIALER")
+            unregisterIfPresent(getSelfManagedPhoneAccountHandle(context), "SELF_MANAGED")
             lastRegisteredMode = null
             return
         }
@@ -154,33 +210,39 @@ object TelecomHelper {
         val cleanSipUri = sipAddress?.trim()
             ?.removePrefix("sip:")
             ?.removePrefix("sips:")
-            ?.takeIf { it.isNotBlank() }
+            ?.takeIf { it.isNotBlank() && it != "@" && !it.startsWith("@") }
             ?: "voxa@voxa.sip"
         val accountAddressUri = Uri.fromParts(PhoneAccount.SCHEME_SIP, cleanSipUri, null)
 
-        // Never unregister the account we are about to register: Telecom drops the account's
-        // enabled state and the user's "default calling account" choice with it, so Google
-        // Phone falls back to the SIM and labels the call with the carrier name. Only the
-        // handle belonging to a different mode is removed when the mode changed OR when an
-        // inactive leftover from a prior app run still exists on cold start.
-        val previousMode = lastRegisteredMode
         val oppositeHandle = if (mode == CallIntegrationMode.SYSTEM_DIALER) {
             getSelfManagedPhoneAccountHandle(context)
         } else {
             getSystemPhoneAccountHandle(context)
         }
-        val retirePrevious = PhoneAccountRegistrationPolicy.shouldRetirePreviousHandle(
-            hasPreviousRegistration = previousMode != null,
-            previousSameAsNew = previousMode == mode,
-            newModeIsDisabled = mode == CallIntegrationMode.DISABLED
-        ) || (previousMode == null && runCatching { telecomManager.getPhoneAccount(oppositeHandle) }.getOrNull() != null)
-        if (retirePrevious) {
-            try { telecomManager.unregisterPhoneAccount(oppositeHandle) } catch (_: Throwable) {}
-        }
+        unregisterIfPresent(oppositeHandle, if (mode == CallIntegrationMode.SYSTEM_DIALER) "SELF_MANAGED" else "SYSTEM_DIALER")
         lastRegisteredMode = mode
 
         if (mode == CallIntegrationMode.SYSTEM_DIALER) {
             val handle = getSystemPhoneAccountHandle(context)
+            val existing = runCatching { telecomManager.getPhoneAccount(handle) }.getOrNull()
+            val unchanged = PhoneAccountRegistrationPolicy.isRegistrationUnchanged(
+                existingPresent = existing != null,
+                existingCapabilities = existing?.capabilities ?: 0,
+                expectedCapabilities = PhoneAccount.CAPABILITY_CALL_PROVIDER,
+                existingLabel = existing?.label?.toString(),
+                expectedLabel = displayLabel,
+                existingAddress = existing?.address?.toString(),
+                expectedAddress = accountAddressUri.toString(),
+                existingSubscriptionAddress = existing?.subscriptionAddress?.toString(),
+                expectedSubscriptionAddress = accountAddressUri.toString(),
+                existingSkipCallLogging = existing?.extras?.getBoolean("android.telecom.extra.SKIP_CALL_LOGGING", false) == true,
+                expectedSkipCallLogging = !syncCallLog
+            ) && existing?.supportsUriScheme(PhoneAccount.SCHEME_TEL) == true &&
+                existing.supportsUriScheme(PhoneAccount.SCHEME_SIP)
+            if (unchanged) {
+                return
+            }
+
             val extras = Bundle().apply {
                 if (!syncCallLog) {
                     putBoolean("android.telecom.extra.SKIP_CALL_LOGGING", true)
@@ -206,14 +268,32 @@ object TelecomHelper {
             try {
                 telecomManager.registerPhoneAccount(builder.build())
                 android.util.Log.i(TAG, "Registered SYSTEM_DIALER PhoneAccount: label='$displayLabel', addr='$cleanSipUri'")
+                SipLogger.log(TAG, "Registered SYSTEM_DIALER PhoneAccount: label='$displayLabel', addr='$cleanSipUri'")
             } catch (e: Exception) {
                 android.util.Log.e(TAG, "Failed to register system PhoneAccount: ${e.message}", e)
             }
         } else {
             // SELF_MANAGED or CALL_REDIRECTION (uses self-managed connection for SIP leg)
-            try { telecomManager.unregisterPhoneAccount(getSystemPhoneAccountHandle(context)) } catch (_: Throwable) {}
-
             val handle = getSelfManagedPhoneAccountHandle(context)
+            val existing = runCatching { telecomManager.getPhoneAccount(handle) }.getOrNull()
+            val unchanged = PhoneAccountRegistrationPolicy.isRegistrationUnchanged(
+                existingPresent = existing != null,
+                existingCapabilities = existing?.capabilities ?: 0,
+                expectedCapabilities = PhoneAccount.CAPABILITY_SELF_MANAGED,
+                existingLabel = existing?.label?.toString(),
+                expectedLabel = displayLabel,
+                existingAddress = existing?.address?.toString(),
+                expectedAddress = accountAddressUri.toString(),
+                existingSubscriptionAddress = existing?.subscriptionAddress?.toString(),
+                expectedSubscriptionAddress = accountAddressUri.toString(),
+                existingSkipCallLogging = existing?.extras?.getBoolean("android.telecom.extra.SKIP_CALL_LOGGING", false) == true,
+                expectedSkipCallLogging = !syncCallLog
+            ) && existing?.supportsUriScheme("voxa") == true &&
+                existing.supportsUriScheme(PhoneAccount.SCHEME_SIP) &&
+                existing.supportsUriScheme(PhoneAccount.SCHEME_TEL)
+            if (unchanged) {
+                return
+            }
 
             val extras = Bundle().apply {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -243,6 +323,7 @@ object TelecomHelper {
             try {
                 telecomManager.registerPhoneAccount(builder.build())
                 android.util.Log.i(TAG, "Registered SELF_MANAGED PhoneAccount: label='$displayLabel'")
+                SipLogger.log(TAG, "Registered SELF_MANAGED PhoneAccount: label='$displayLabel'")
             } catch (e: Exception) {
                 android.util.Log.e(TAG, "Failed to register self-managed PhoneAccount: ${e.message}", e)
             }

@@ -16,7 +16,8 @@ class MicHealthPolicyTest {
         silentSamples: Int = MicHealthPolicy.SILENT_SAMPLES_BEFORE_REPAIR,
         repairsDone: Int = 0,
         inAppCaptureActive: Boolean = false,
-        alternateInputAvailable: Boolean = true
+        alternateInputAvailable: Boolean = true,
+        micProvenAlive: Boolean = false
     ) = MicHealthPolicy.decide(
         muted = muted,
         callConfirmed = confirmed,
@@ -26,7 +27,8 @@ class MicHealthPolicyTest {
         silentSamples = silentSamples,
         repairsDone = repairsDone,
         inAppCaptureActive = inAppCaptureActive,
-        alternateInputAvailable = alternateInputAvailable
+        alternateInputAvailable = alternateInputAvailable,
+        micProvenAlive = micProvenAlive
     )
 
     @Test
@@ -69,13 +71,21 @@ class MicHealthPolicyTest {
     }
 
     @Test
-    fun `quiet listening pause with live capture and outgoing is never disrupted`() {
-        // Normal listening period in a quiet room: above DEAD_FLOOR_MAX so it is not reset,
-        // yet below SPEECH_PROVEN_MIN so health monitoring stays watchful.
-        val d = decide(capture = 26L, outgoing = 26L, silentSamples = 99)
+    fun `quiet listening pause with proven live capture is never disrupted`() {
+        // After real speech has proven the mic alive, quiet pauses (capture=26, outgoing=26)
+        // stay untouched so working calls never drop or chop.
+        val d = decide(capture = 26L, outgoing = 26L, silentSamples = 99, micProvenAlive = true)
         assertEquals(MicHealthPolicy.ACTION_NONE, d.action)
         assertEquals("mic alive", d.reason)
         assertFalse(MicHealthPolicy.shouldProveMicAlive(26L, 26L, inAppCaptureActive = false))
+    }
+
+    @Test
+    fun `unproven dead-HAL noise floor at 26 triggers repair instead of staying silent`() {
+        // Live log regression: dead HAL capture can emit a 16..35 floor when no speech has
+        // ever crossed SPEECH_PROVEN_MIN; until speech is proven, repair must escalate.
+        val d = decide(capture = 26L, outgoing = 26L, silentSamples = MicHealthPolicy.SILENT_SAMPLES_BEFORE_REPAIR, micProvenAlive = false)
+        assertEquals(MicHealthPolicy.ACTION_RECLAIM, d.action)
     }
 
     /**

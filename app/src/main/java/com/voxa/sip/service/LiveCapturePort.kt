@@ -211,6 +211,7 @@ class LiveCapturePort(
         var consecutiveZeroFrames = 0
         var silentWindows = 0
         var exhaustedLogged = false
+        var livePeakLogged = false
         try {
             while (running) {
                 var read = 0
@@ -220,20 +221,31 @@ class LiveCapturePort(
                     read += n
                 }
                 if (read <= 0) continue
+                var peak = 0
                 for (i in 0 until read) {
                     val s = shortChunk[i].toInt()
+                    val a = if (s < 0) -s else s
+                    if (a > peak) peak = a
                     byteChunk[2 * i] = (s and 0xff).toByte()
                     byteChunk[2 * i + 1] = ((s shr 8) and 0xff).toByte()
                 }
                 ring.write(byteChunk, read * 2)
+
+                if (!livePeakLogged && peak > 200) {
+                    livePeakLogged = true
+                    onLog(
+                        "LiveCapturePort: live speech detected on source=${CaptureSourcePolicy.SOURCES[sourceIndex]} (peak=$peak)",
+                        false
+                    )
+                }
 
                 if (!LivePcm.isZeroAmplitudeChunk(shortChunk, read)) {
                     consecutiveZeroFrames = 0
                     silentWindows = 0
                 } else {
                     consecutiveZeroFrames++
-                    // 25 x 20ms = ~500ms of unbroken digital zeros triggers CaptureSourcePolicy.
-                    if (consecutiveZeroFrames >= 25) {
+                    // 15 x 20ms = ~300ms of unbroken digital zeros triggers CaptureSourcePolicy.
+                    if (consecutiveZeroFrames >= 15) {
                         consecutiveZeroFrames = 0
                         val decision = CaptureSourcePolicy.decide(sourceIndex, silentWindows)
                         when (decision.action) {

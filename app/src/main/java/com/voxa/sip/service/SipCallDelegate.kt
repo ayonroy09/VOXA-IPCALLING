@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import com.voxa.sip.data.model.AudioDeviceMode
 import com.voxa.sip.data.model.CallDirection
 import com.voxa.sip.data.model.CallSession
 import com.voxa.sip.data.model.CallState
@@ -116,23 +117,41 @@ class SipCallDelegate(
      * mode, focus and the communication device are re-asserted and PJSIP re-opens its
      * capture device. Only used while repairing a call that already lost the mic.
      */
+    private fun isDeadCaptureForRecovery(): Boolean =
+        (!micProvenAlive && lastObservedCaptureLevel < MicHealthPolicy.SPEECH_PROVEN_MIN) ||
+            lastObservedCaptureLevel <= MicHealthPolicy.DEAD_FLOOR_MAX
+
+    private fun isOnSpeakerOrActiveBluetooth(session: CallSession?): Boolean {
+        if (session?.isSpeaker == true) return true
+        if (SipEngine.confirmedAudioRoute.value == AudioDeviceMode.BLUETOOTH) return true
+        return SipEngine.audioRouter?.isBluetoothCommunicationActive() == true
+    }
+
     private fun reclaimAndReopen(callId: Int, alternateDevice: Boolean, tag: String) {
         val session = _callSession.value
         val isSystemManaged = session?.isSystemDialerManaged == true
-        val micDead = lastObservedCaptureLevel <= MicHealthPolicy.DEAD_FLOOR_MAX
-        val onSpeakerOrBt = session?.isSpeaker == true ||
-            (SipEngine.audioRouter?.isBluetoothConnected() == true)
+        val micDead = isDeadCaptureForRecovery()
+        val onSpeakerOrBt = isOnSpeakerOrActiveBluetooth(session)
         val allowModeReset = !isSystemManaged || (micDead && !onSpeakerOrBt)
         if (allowModeReset) {
             audioManager.mode = AudioManager.MODE_NORMAL
         }
         mainHandler.postDelayed({
-            SipEngine.audioRouter?.reclaimVoipCapture(
+            val routeChanged = SipEngine.audioRouter?.reclaimVoipCapture(
                 forceReroute = allowModeReset,
                 micDead = micDead
-            )
-            SipEngine.repairCallAudio(callId, alternateCaptureDevice = alternateDevice) { outcome ->
-                log("$tag: $outcome", false)
+            ) == true
+            val reopen = {
+                SipEngine.repairCallAudio(callId, alternateCaptureDevice = alternateDevice) { outcome ->
+                    log("$tag: $outcome", false)
+                }
+            }
+            if (routeChanged) {
+                // Allow async AudioPolicyManager setCommunicationDevice() transition to
+                // finish before PJSIP opens a fresh AudioRecord.
+                mainHandler.postDelayed(reopen, 150L)
+            } else {
+                reopen()
             }
         }, if (allowModeReset) 150L else 0L)
     }
@@ -156,8 +175,8 @@ class SipCallDelegate(
     private fun ensureMicPathRebuilt(callId: Int) {
         val live = _callSession.value ?: return
         if (live.callId != callId || live.state != CallState.CONFIRMED || live.isMuted) return
-        val micDead = lastObservedCaptureLevel <= MicHealthPolicy.DEAD_FLOOR_MAX
-        val onSpeakerOrBt = live.isSpeaker || (SipEngine.audioRouter?.isBluetoothConnected() == true)
+        val micDead = isDeadCaptureForRecovery()
+        val onSpeakerOrBt = isOnSpeakerOrActiveBluetooth(live)
         if (live.isSystemDialerManaged &&
             audioManager.mode == AudioManager.MODE_IN_COMMUNICATION &&
             (!micDead || onSpeakerOrBt)
@@ -169,7 +188,7 @@ class SipCallDelegate(
         micRepairsDone++
         micSilentSamples = 0
         lastReclaimAtMs = SystemClock.elapsedRealtime()
-        log("MIC WATCHDOG: capture still dead ($lastObservedCaptureLevel) after CONFIRMED — rebuilding VoIP audio path", true)
+        log("MIC WATCHDOG: capture still dead ($lastObservedCaptureLevel, proven=$micProvenAlive) after CONFIRMED — rebuilding VoIP audio path", true)
         reclaimAndReopen(callId, alternateDevice = false, tag = "MIC REBUILD")
     }
 
@@ -196,7 +215,8 @@ class SipCallDelegate(
             val micAlive = MicHealthPolicy.isMicAlive(
                 captureLevel = levels.captureLevel,
                 outgoingLevel = levels.outgoingLevel,
-                inAppCaptureActive = SipEngine.isInAppCaptureActive
+                inAppCaptureActive = SipEngine.isInAppCaptureActive,
+                micProvenAlive = micProvenAlive
             )
             if (captureAlive && SipEngine.isInAppCaptureActive) {
                 // The device microphone is delivering real audio while the in-app
@@ -239,7 +259,7 @@ class SipCallDelegate(
             micSilentSamples++
             log(
                 "MIC HEALTH: faint capture only (capture=${levels.captureLevel}, " +
-                    "outgoing=${levels.outgoingLevel}) — sample $micSilentSamples",
+                    "outgoing=${levels.outgoingLevel}, inApp=${SipEngine.isInAppCaptureActive}) — sample $micSilentSamples",
                 true
             )
             val decision = MicHealthPolicy.decide(
@@ -251,7 +271,8 @@ class SipCallDelegate(
                 silentSamples = micSilentSamples,
                 repairsDone = micRepairsDone,
                 inAppCaptureActive = SipEngine.isInAppCaptureActive,
-                alternateInputAvailable = SipEngine.hasAlternateCaptureDevice
+                alternateInputAvailable = SipEngine.hasAlternateCaptureDevice,
+                micProvenAlive = micProvenAlive
             )
             when (decision.action) {
                 MicHealthPolicy.ACTION_RECLAIM, MicHealthPolicy.ACTION_ALT_DEVICE -> {
@@ -628,7 +649,7 @@ class SipCallDelegate(
                         // No EC call here: pjsua2's setEcOptions(0, 0) does not adjust a
                         // tail, it turns the platform AcousticEchoCanceler off.
                         // Ensure mic-typed foreground promotion is active BEFORE reopening PJSIP AudioRecord
-                        SipService.ensureActiveCallForegroundNow()
+                        SipService.ensureActiveCallForegroundNow(reopenCallAudioIfPromoted = true)
                         SipEngine.forceAudioDevicesForCall()
                         SipEngine.reconnectAudioPathForCall(currentCallId)
                         confirmedAtMs = SystemClock.elapsedRealtime()
@@ -638,11 +659,16 @@ class SipCallDelegate(
                         micGiveUpLogged = false
                         micProvenAlive = false
                         lastObservedCaptureLevel = 0L
-                        // Probe the CALL media, not the playback device: the call's own
-                        // tx level is what the far end receives. The previous probe read
-                        // playbackDevMedia, which measures how loud *we* hear them and
-                        // therefore reported "TX live" while the far end heard nothing.
+                        // Telecom processes setActive() over async Binder IPC; retry FGS
+                        // mic promotion once settled and reopen PJSIP capture if promoted.
                         val probeCallId = currentCallId
+                        mainHandler.postDelayed({
+                            if (_callSession.value?.callId == probeCallId &&
+                                _callSession.value?.state == CallState.CONFIRMED
+                            ) {
+                                SipService.ensureActiveCallForegroundNow(reopenCallAudioIfPromoted = true)
+                            }
+                        }, 350L)
                         mainHandler.postDelayed({
                             SipEngine.probeCallAudioLevels(probeCallId) { levels ->
                                 if (levels == null) {
@@ -653,7 +679,8 @@ class SipCallDelegate(
                                 val micAlive = MicHealthPolicy.isMicAlive(
                                     captureLevel = levels.captureLevel,
                                     outgoingLevel = levels.outgoingLevel,
-                                    inAppCaptureActive = SipEngine.isInAppCaptureActive
+                                    inAppCaptureActive = SipEngine.isInAppCaptureActive,
+                                    micProvenAlive = micProvenAlive
                                 )
                                 val provenNow = MicHealthPolicy.shouldProveMicAlive(
                                     captureLevel = levels.captureLevel,

@@ -182,6 +182,63 @@ class IncomingCallFallbackPolicyTest {
         assertEquals("Voxa", PhoneAccountRegistrationPolicy.phoneAccountLabel("Voxa", null))
         assertEquals("Voxa", PhoneAccountRegistrationPolicy.phoneAccountLabel("Voxa", "voxa"))
         assertEquals("Voxa (Personal)", PhoneAccountRegistrationPolicy.phoneAccountLabel("Voxa", "Personal"))
+        assertEquals(
+            "Voxa (Work)" to "100@pbx.example.com",
+            PhoneAccountRegistrationPolicy.resolveAccountIdentity("Voxa", "Work", "100", "pbx.example.com")
+        )
+        assertEquals(
+            "Voxa" to "voxa@voxa.sip",
+            PhoneAccountRegistrationPolicy.resolveAccountIdentity("Voxa", null, null, null)
+        )
+    }
+
+    @Test
+    fun identicalPhoneAccountRegistrationIsSkippedSoAskEveryTimeSimSettingStaysIntact() {
+        assertTrue(
+            PhoneAccountRegistrationPolicy.isRegistrationUnchanged(
+                existingPresent = true,
+                existingCapabilities = 2,
+                expectedCapabilities = 2,
+                existingLabel = "Voxa",
+                expectedLabel = "Voxa",
+                existingAddress = "sip:096@10.0.0.1",
+                expectedAddress = "sip:096@10.0.0.1",
+                existingSubscriptionAddress = "sip:096@10.0.0.1",
+                expectedSubscriptionAddress = "sip:096@10.0.0.1",
+                existingSkipCallLogging = false,
+                expectedSkipCallLogging = false
+            )
+        )
+        assertFalse(
+            PhoneAccountRegistrationPolicy.isRegistrationUnchanged(
+                existingPresent = true,
+                existingCapabilities = 2,
+                expectedCapabilities = 2,
+                existingLabel = "Voxa",
+                expectedLabel = "Voxa (Work)",
+                existingAddress = "sip:096@10.0.0.1",
+                expectedAddress = "sip:096@10.0.0.1",
+                existingSubscriptionAddress = "sip:096@10.0.0.1",
+                expectedSubscriptionAddress = "sip:096@10.0.0.1",
+                existingSkipCallLogging = false,
+                expectedSkipCallLogging = false
+            )
+        )
+        assertFalse(
+            PhoneAccountRegistrationPolicy.isRegistrationUnchanged(
+                existingPresent = false,
+                existingCapabilities = 2,
+                expectedCapabilities = 2,
+                existingLabel = "Voxa",
+                expectedLabel = "Voxa",
+                existingAddress = "sip:096@10.0.0.1",
+                expectedAddress = "sip:096@10.0.0.1",
+                existingSubscriptionAddress = "sip:096@10.0.0.1",
+                expectedSubscriptionAddress = "sip:096@10.0.0.1",
+                existingSkipCallLogging = false,
+                expectedSkipCallLogging = false
+            )
+        )
     }
 
     // ---- lock-screen alerts survive a revoked full-screen grant ----

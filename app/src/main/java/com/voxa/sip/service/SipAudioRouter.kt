@@ -35,6 +35,20 @@ class SipAudioRouter(
         }
     }
 
+    /**
+     * True only when the active communication route itself is Bluetooth (so a passive paired
+     * watch/car does not wrongly disable earpiece HAL recovery during a handset call).
+     */
+    fun isBluetoothCommunicationActive(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val commType = audioManager.communicationDevice?.type
+            return commType == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                commType == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET
+        }
+        @Suppress("DEPRECATION")
+        return audioManager.isBluetoothScoOn
+    }
+
     fun routeAudioToDefault() {
         val session = SipEngine.callSession.value ?: return
         requestAudioFocus()

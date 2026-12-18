@@ -46,13 +46,11 @@ class VoxaApplication : Application() {
                 val accs = repo.savedAccounts.first()
                 val activeAcc = accs.firstOrNull { it.isEnabled && it.isDefault }
                     ?: accs.firstOrNull { it.isEnabled }
-                val sipUri = activeAcc?.let { "${it.username}@${it.domain}" }
                 TelecomHelper.registerPhoneAccount(
                     context = this@VoxaApplication,
                     mode = mode,
                     syncCallLog = syncLog,
-                    accountLabel = activeAcc?.displayName,
-                    sipAddress = sipUri
+                    activeAccount = activeAcc
                 )
             } catch (e: Throwable) {
                 android.util.Log.e("VoxaApp", "Failed to register phone account: ${e.message}", e)

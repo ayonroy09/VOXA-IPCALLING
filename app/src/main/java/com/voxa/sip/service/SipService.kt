@@ -70,7 +70,6 @@ class SipService : Service() {
          */
         fun prepareForCallAudio(context: Context) {
             pendingBackgroundStart = false
-            ensureActiveCallForegroundNow()
             val intent = Intent(context, SipService::class.java).apply {
                 action = ACTION_PREPARE_CALL_AUDIO
             }
@@ -263,13 +262,11 @@ class SipService : Service() {
             combine(repo.callIntegrationMode, repo.syncSystemCallLog, repo.savedAccounts) { mode, syncLog, accs ->
                 val activeAcc = accs.firstOrNull { it.isEnabled && it.isDefault }
                     ?: accs.firstOrNull { it.isEnabled }
-                val sipUri = activeAcc?.let { "${it.username}@${it.domain}" }
                 TelecomHelper.registerPhoneAccount(
                     context = applicationContext,
                     mode = mode,
                     syncCallLog = syncLog,
-                    accountLabel = activeAcc?.displayName,
-                    sipAddress = sipUri
+                    activeAccount = activeAcc
                 )
             }.collect { }
         }
@@ -922,12 +919,12 @@ class SipService : Service() {
                                 cancelIncomingNotification(this@SipService)
                             }
                             wakeLockManager.acquireWakeLock()
-                            updateForegroundType(ForegroundServiceTypes.activeCallType(Build.VERSION.SDK_INT))
+                            promoteCallAudioForegroundNow(reopenCallAudioIfPromoted = true)
                         } else {
                             applyActiveCallProgress(session, stateChanged, speakerChanged)
                         }
                         CallState.CONFIRMED -> {
-                            updateForegroundType(ForegroundServiceTypes.activeCallType(Build.VERSION.SDK_INT))
+                            promoteCallAudioForegroundNow(reopenCallAudioIfPromoted = true)
                             if (audioManager.mode != AudioManager.MODE_IN_COMMUNICATION) {
                                 audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
                             }
@@ -975,7 +972,7 @@ class SipService : Service() {
                                 callStartTime = System.currentTimeMillis()
                                 activeCallStartTime = callStartTime
                             }
-                            updateForegroundType(ForegroundServiceTypes.activeCallType(Build.VERSION.SDK_INT))
+                            promoteCallAudioForegroundNow(reopenCallAudioIfPromoted = true)
                             autoStartRecordingIfEnabled(session)
 
                             if (!com.voxa.sip.AppState.isForeground && !session.isSystemDialerManaged) {
@@ -1016,7 +1013,7 @@ class SipService : Service() {
         } else {
             wakeLockManager.releaseProximityWakeLock()
         }
-        updateForegroundType(ForegroundServiceTypes.activeCallType(Build.VERSION.SDK_INT))
+        promoteCallAudioForegroundNow(reopenCallAudioIfPromoted = true)
 
         if (!com.voxa.sip.AppState.isForeground && !session.isSystemDialerManaged) {
             showCallNotificationStatic(this@SipService, session.remoteDisplayName, session.callId)
@@ -1047,15 +1044,13 @@ class SipService : Service() {
      */
     private fun prepareCallAudioPath() {
         try {
-            // A call is being placed or answered right now. For outgoing calls started
-            // from Google Phone there is no call session yet at this point, so deriving
-            // the type from the session would start the service as an idle (no
-            // microphone) service: PJSIP opens its AudioRecord under that type and
-            // Android then hands the whole call silence — we hear them, they hear
-            // nothing. Claim the active-call type up front instead.
-            startServiceForeground(assumeActiveCall = true)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                updateForegroundType(ForegroundServiceTypes.activeCallType(Build.VERSION.SDK_INT))
+            // A call is being placed or answered right now. If the service hasn't promoted
+            // to foreground yet, claim activeCallType now; otherwise promote through
+            // promoteCallAudioForegroundNow so gaining TYPE_MICROPHONE reopens capture.
+            if (lastForegroundType == -1) {
+                startServiceForeground(assumeActiveCall = true)
+            } else {
+                promoteCallAudioForegroundNow(reopenCallAudioIfPromoted = true)
             }
             audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
             audioManager.isMicrophoneMute = false

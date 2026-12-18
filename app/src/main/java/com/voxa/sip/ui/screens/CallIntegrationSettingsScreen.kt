@@ -286,7 +286,7 @@ fun CallIntegrationSettingsScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             Button(
                                 onClick = {
-                                    TelecomHelper.registerPhoneAccount(context, integrationMode, syncSystemCallLog)
+                                    vm.ensureSystemPhoneAccountRegistered(context)
                                     val opened = TelecomHelper.openCallingAccountsSettings(context)
                                     if (!opened) {
                                         Toast.makeText(context, "Open Phone app → Settings → Calling accounts", Toast.LENGTH_LONG).show()
