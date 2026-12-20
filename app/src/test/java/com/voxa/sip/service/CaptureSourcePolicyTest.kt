@@ -15,10 +15,11 @@ class CaptureSourcePolicyTest {
 
     @Test
     fun `second consecutive silence restarts with next source`() {
+        assertEquals("VOICE_COMMUNICATION", CaptureSourcePolicy.SOURCES[0])
         val d = CaptureSourcePolicy.decide(sourceIndex = 0, consecutiveSilent = 1)
         assertEquals(CaptureSourcePolicy.Action.RESTART_NEXT_SOURCE, d.action)
         assertEquals(1, d.nextSourceIndex)
-        assertTrue(d.reason.contains("VOICE_COMMUNICATION"))
+        assertTrue(d.reason.contains("MIC"))
     }
 
     @Test
@@ -53,5 +54,13 @@ class CaptureSourcePolicyTest {
     fun `device capture may transmit only while in-app fallback is silent`() {
         assertTrue(CaptureSourcePolicy.mayTransmitDeviceCapture(inAppCaptureActive = false))
         assertTrue(!CaptureSourcePolicy.mayTransmitDeviceCapture(inAppCaptureActive = true))
+    }
+
+    @Test
+    fun `low noise floor peak 246 counts as silent so fallback rotates sources`() {
+        val noiseFloor = shortArrayOf(0, -120, 246, -300, 150)
+        assertTrue(LivePcm.isZeroAmplitudeChunk(noiseFloor, noiseFloor.size))
+        val speech = shortArrayOf(0, 120, 950, -400)
+        assertTrue(!LivePcm.isZeroAmplitudeChunk(speech, speech.size))
     }
 }

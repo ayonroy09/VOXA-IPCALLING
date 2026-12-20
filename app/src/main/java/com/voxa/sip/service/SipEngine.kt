@@ -1673,10 +1673,16 @@ object SipEngine {
     /**
      * Live audio levels of an active call, read straight from the conference bridge.
      *
-     * [captureLevel] is the microphone as the bridge sees it. A working capture path
-     * always carries a non-zero noise floor, so exact zeros mean the OS is feeding us
-     * silence — the signature of the telephony HAL owning the mic while an OEM build
-     * believes a cellular call is in progress.
+     * PJSUA2 conference-bridge direction (`pjsip/src/pjsua2/media.cpp`):
+     * - `AudioMedia.getTxLevel()` calls `pjsua_conf_get_signal_level(id, NULL, &rx_level)`
+     *   (port -> bridge), returned on a 0..100% scale (`level * 100 / 255`).
+     * - `AudioMedia.getRxLevel()` calls `pjsua_conf_get_signal_level(id, &tx_level, NULL)`
+     *   (bridge -> port), returned on a 0..100% scale (`level * 100 / 255`).
+     *
+     * On sound-device slot 0 (`captureDevMedia` / `playbackDevMedia`), `txLevel` is the
+     * microphone going into the bridge and `rxLevel` is remote audio going to the speaker.
+     * On a call slot (`audio`), `rxLevel` is our outgoing audio sent to the remote party
+     * and `txLevel` is remote audio entering the bridge.
      */
     data class CallAudioLevels(
         val captureLevel: Long,
@@ -1711,9 +1717,9 @@ object SipEngine {
                         ""
                     }
                     CallAudioLevels(
-                        captureLevel = captureMedia.rxLevel,
-                        outgoingLevel = audio.txLevel,
-                        remoteLevel = audio.rxLevel,
+                        captureLevel = captureMedia.txLevel,
+                        outgoingLevel = audio.rxLevel,
+                        remoteLevel = audio.txLevel,
                         captureDevice = devIndex,
                         captureDeviceName = devName
                     )
@@ -1790,6 +1796,7 @@ object SipEngine {
     private var inAppPlaylistPlayer: AudioMediaPlayer? = null
     private var liveCapturePort: LiveCapturePort? = null
     private var liveCaptureTarget: AudioMedia? = null
+    private var liveCaptureTargetCallId: Int = -1
 
     /**
      * How many capture-capable sound devices the platform reports, as seen the last time
@@ -1895,6 +1902,7 @@ object SipEngine {
                     try {
                         port.startTransmit(aud)
                         liveCaptureTarget = aud
+                        liveCaptureTargetCallId = callId
                     } catch (e: Throwable) {
                         log("IN-APP CAPTURE: port transmit failed: ${e.message}", true)
                         return
@@ -1919,11 +1927,19 @@ object SipEngine {
                 try { inAppPlaylistPlayer?.delete() } catch (_: Throwable) {}
                 inAppPlaylistPlayer = null
                 liveCapturePort?.let { port ->
-                    // Detach from active call media while still alive under pjsipLock.
-                    liveCaptureTarget?.let { aud -> try { port.stopTransmit(aud) } catch (_: Throwable) {} }
+                    // Only disconnect while the target call still exists with active media;
+                    // disconnecting after hangup triggers PJSIP PJ_EINVAL (70004).
+                    val targetCall = if (liveCaptureTargetCallId >= 0) callMap[liveCaptureTargetCallId] else null
+                    val liveAud = if (targetCall != null) {
+                        try { activeAudioMediaLocked(targetCall) } catch (_: Throwable) { null }
+                    } else null
+                    if (liveAud != null) {
+                        try { port.stopTransmit(liveAud) } catch (_: Throwable) {}
+                    }
                     portToCleanup = port
                 }
                 liveCaptureTarget = null
+                liveCaptureTargetCallId = -1
                 liveCapturePort = null
                 bridgeToStop = inAppBridge
                 inAppBridge = null

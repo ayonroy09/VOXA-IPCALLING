@@ -42,6 +42,9 @@ object TelecomHelper {
     private var lastRegisteredMode: CallIntegrationMode? = null
 
     @Volatile
+    private var lastRegisteredKey: String? = null
+
+    @Volatile
     private var modeInitialized: Boolean = false
 
     @Volatile
@@ -78,11 +81,11 @@ object TelecomHelper {
             username = activeAccount?.username,
             domain = activeAccount?.domain
         )
-        registerPhoneAccount(
+        registerPhoneAccountResolved(
             context = context,
             mode = mode,
             syncCallLog = syncCallLog,
-            accountLabel = resolvedLabel,
+            displayLabel = resolvedLabel,
             sipAddress = resolvedAddress
         )
     }
@@ -185,6 +188,25 @@ object TelecomHelper {
         accountLabel: String? = null,
         sipAddress: String? = null
     ) {
+        val appName = context.getString(R.string.app_name)
+        val displayLabel = PhoneAccountRegistrationPolicy.phoneAccountLabel(appName, accountLabel)
+        registerPhoneAccountResolved(
+            context = context,
+            mode = mode,
+            syncCallLog = syncCallLog,
+            displayLabel = displayLabel,
+            sipAddress = sipAddress
+        )
+    }
+
+    @Synchronized
+    private fun registerPhoneAccountResolved(
+        context: Context,
+        mode: CallIntegrationMode,
+        syncCallLog: Boolean,
+        displayLabel: String,
+        sipAddress: String?
+    ) {
         currentMode = mode
         syncSystemCallLog = syncCallLog
         modeInitialized = true
@@ -202,17 +224,17 @@ object TelecomHelper {
             unregisterIfPresent(getSystemPhoneAccountHandle(context), "SYSTEM_DIALER")
             unregisterIfPresent(getSelfManagedPhoneAccountHandle(context), "SELF_MANAGED")
             lastRegisteredMode = null
+            lastRegisteredKey = null
             return
         }
 
-        val appName = context.getString(R.string.app_name)
-        val displayLabel = PhoneAccountRegistrationPolicy.phoneAccountLabel(appName, accountLabel)
         val cleanSipUri = sipAddress?.trim()
             ?.removePrefix("sip:")
             ?.removePrefix("sips:")
             ?.takeIf { it.isNotBlank() && it != "@" && !it.startsWith("@") }
             ?: "voxa@voxa.sip"
         val accountAddressUri = Uri.fromParts(PhoneAccount.SCHEME_SIP, cleanSipUri, null)
+        val registrationKey = "$mode|$displayLabel|$accountAddressUri|$syncCallLog"
 
         val oppositeHandle = if (mode == CallIntegrationMode.SYSTEM_DIALER) {
             getSelfManagedPhoneAccountHandle(context)
@@ -225,7 +247,7 @@ object TelecomHelper {
         if (mode == CallIntegrationMode.SYSTEM_DIALER) {
             val handle = getSystemPhoneAccountHandle(context)
             val existing = runCatching { telecomManager.getPhoneAccount(handle) }.getOrNull()
-            val unchanged = PhoneAccountRegistrationPolicy.isRegistrationUnchanged(
+            val policyUnchanged = PhoneAccountRegistrationPolicy.isRegistrationUnchanged(
                 existingPresent = existing != null,
                 existingCapabilities = existing?.capabilities ?: 0,
                 expectedCapabilities = PhoneAccount.CAPABILITY_CALL_PROVIDER,
@@ -239,8 +261,20 @@ object TelecomHelper {
                 expectedSkipCallLogging = !syncCallLog
             ) && existing?.supportsUriScheme(PhoneAccount.SCHEME_TEL) == true &&
                 existing.supportsUriScheme(PhoneAccount.SCHEME_SIP)
-            if (unchanged) {
+            if (existing != null && (policyUnchanged || lastRegisteredKey == registrationKey)) {
+                lastRegisteredKey = registrationKey
                 return
+            }
+            if (existing != null) {
+                val reasons = buildList {
+                    if (existing.capabilities != PhoneAccount.CAPABILITY_CALL_PROVIDER) add("caps=${existing.capabilities}")
+                    if (existing.label?.toString() != displayLabel) add("label='${existing.label}'!='${displayLabel}'")
+                    if (existing.address?.toString() != accountAddressUri.toString()) add("addr='${existing.address}'")
+                    if (existing.subscriptionAddress?.toString() != accountAddressUri.toString()) add("subAddr='${existing.subscriptionAddress}'")
+                    if ((existing.extras?.getBoolean("android.telecom.extra.SKIP_CALL_LOGGING", false) == true) != !syncCallLog) add("skipLog")
+                    if (!existing.supportsUriScheme(PhoneAccount.SCHEME_TEL) || !existing.supportsUriScheme(PhoneAccount.SCHEME_SIP)) add("schemes")
+                }.joinToString(",")
+                SipLogger.log(TAG, "Re-registering SYSTEM_DIALER PhoneAccount ($reasons)")
             }
 
             val extras = Bundle().apply {
@@ -267,6 +301,7 @@ object TelecomHelper {
 
             try {
                 telecomManager.registerPhoneAccount(builder.build())
+                lastRegisteredKey = registrationKey
                 android.util.Log.i(TAG, "Registered SYSTEM_DIALER PhoneAccount: label='$displayLabel', addr='$cleanSipUri'")
                 SipLogger.log(TAG, "Registered SYSTEM_DIALER PhoneAccount: label='$displayLabel', addr='$cleanSipUri'")
             } catch (e: Exception) {
@@ -276,7 +311,7 @@ object TelecomHelper {
             // SELF_MANAGED or CALL_REDIRECTION (uses self-managed connection for SIP leg)
             val handle = getSelfManagedPhoneAccountHandle(context)
             val existing = runCatching { telecomManager.getPhoneAccount(handle) }.getOrNull()
-            val unchanged = PhoneAccountRegistrationPolicy.isRegistrationUnchanged(
+            val policyUnchanged = PhoneAccountRegistrationPolicy.isRegistrationUnchanged(
                 existingPresent = existing != null,
                 existingCapabilities = existing?.capabilities ?: 0,
                 expectedCapabilities = PhoneAccount.CAPABILITY_SELF_MANAGED,
@@ -291,7 +326,8 @@ object TelecomHelper {
             ) && existing?.supportsUriScheme("voxa") == true &&
                 existing.supportsUriScheme(PhoneAccount.SCHEME_SIP) &&
                 existing.supportsUriScheme(PhoneAccount.SCHEME_TEL)
-            if (unchanged) {
+            if (existing != null && (policyUnchanged || lastRegisteredKey == registrationKey)) {
+                lastRegisteredKey = registrationKey
                 return
             }
 
@@ -322,6 +358,7 @@ object TelecomHelper {
 
             try {
                 telecomManager.registerPhoneAccount(builder.build())
+                lastRegisteredKey = registrationKey
                 android.util.Log.i(TAG, "Registered SELF_MANAGED PhoneAccount: label='$displayLabel'")
                 SipLogger.log(TAG, "Registered SELF_MANAGED PhoneAccount: label='$displayLabel'")
             } catch (e: Exception) {

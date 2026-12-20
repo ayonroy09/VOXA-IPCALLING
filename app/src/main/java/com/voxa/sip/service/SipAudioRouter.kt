@@ -107,7 +107,7 @@ class SipAudioRouter(
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val current = audioManager.communicationDevice
-            val onSpeakerOrBluetooth = session.isSpeaker || isBluetoothConnected()
+            val onSpeakerOrBluetooth = session.isSpeaker || isBluetoothCommunicationActive()
             if (MicHealthPolicy.shouldRerouteCommunicationDevice(
                     forceReroute = forceReroute,
                     isSystemDialerManaged = session.isSystemDialerManaged,

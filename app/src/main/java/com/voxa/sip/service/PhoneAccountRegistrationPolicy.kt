@@ -23,8 +23,19 @@ object PhoneAccountRegistrationPolicy {
 
     /** "Voxa" or "Voxa (Personal)" — never the bare account name, never a duplicated app name. */
     fun phoneAccountLabel(appName: String, accountLabel: String?): String {
-        val clean = accountLabel?.trim()?.takeIf { it.isNotEmpty() && !it.equals(appName, ignoreCase = true) }
-        return if (clean == null) appName else "$appName ($clean)"
+        val trimmed = accountLabel?.trim().orEmpty()
+        if (trimmed.isEmpty() || trimmed.equals(appName, ignoreCase = true)) return appName
+        // Guard against already-wrapped labels such as "Voxa (Personal)" being wrapped twice.
+        val prefix = "$appName ("
+        if (trimmed.startsWith(prefix, ignoreCase = true) && trimmed.endsWith(")")) {
+            val inner = trimmed.substring(prefix.length, trimmed.length - 1).trim()
+            return if (inner.isEmpty() || inner.equals(appName, ignoreCase = true)) {
+                appName
+            } else {
+                "$appName ($inner)"
+            }
+        }
+        return "$appName ($trimmed)"
     }
 
     /** Canonical SIP URI (`user@domain` or `voxa@voxa.sip`) and display label across all callers. */

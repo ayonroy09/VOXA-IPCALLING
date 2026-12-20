@@ -262,7 +262,12 @@ fun showCallNotificationStatic(context: Context, callerName: String = "", callId
         }
     }
 
-    nm.notify(NOTIF_ID_INCOMING, notifBuilder.build())
+    try {
+        nm.notify(NOTIF_ID_INCOMING, notifBuilder.build())
+    } catch (e: Throwable) {
+        Log.e("SipService", "showCallNotificationStatic notify failed: ${e.message}", e)
+        com.voxa.sip.util.SipLogger.log("SipService", "showCallNotificationStatic notify failed: ${e.message}")
+    }
 }
 
 fun showIncomingCallNotificationStatic(context: Context, callerName: String, callId: Int) {

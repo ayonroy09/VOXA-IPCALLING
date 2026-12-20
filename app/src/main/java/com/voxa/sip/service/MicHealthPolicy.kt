@@ -31,14 +31,18 @@ internal object MicHealthPolicy {
     const val MAX_REPAIRS_PER_CALL = 3
 
     /**
-     * Bridge-level scale is 0..~255. A phone whose far end hears nothing can still emit a
-     * tiny resampler/DC blip (e.g. `capture=7, outgoing=7`) amidst zeros — treat `<= 15` as
-     * dead HAL silence while allowing real ambient room pauses (`>= 16`) to avoid churn.
+     * Bridge-level scale is 0..100 (PJSUA2 `AudioMedia.getRxLevel()`/`getTxLevel()` compute
+     * `level * 100 / 255`). A phone whose far end hears nothing can still emit a tiny
+     * resampler/DC blip (e.g. `1..7`) amidst zeros — treat `<= 7` as dead HAL silence while
+     * allowing real ambient room pauses (`>= 8`) to avoid churn once speech is proven.
      */
-    const val DEAD_FLOOR_MAX = 15L
-    /** Clear speech-level energy required before permanently proving the mic path alive. */
-    const val SPEECH_PROVEN_MIN = 40L
-    const val CAPTURE_ALIVE_MIN = 60L
+    const val DEAD_FLOOR_MAX = 7L
+    /** Clear speech-level energy (0..100%) required before permanently proving the mic path alive. */
+    const val SPEECH_PROVEN_MIN = 16L
+    /** Strong live capture threshold (0..100%). */
+    const val CAPTURE_ALIVE_MIN = 25L
+    /** Wait after a capture rebuild or in-app switch before counting silent samples against it. */
+    const val POST_REPAIR_SETTLE_MS = 2_200L
 
     data class Decision(val action: Int, val reason: String)
 
@@ -61,7 +65,7 @@ internal object MicHealthPolicy {
         micProvenAlive: Boolean = true
     ): Boolean = when {
         captureLevel >= CAPTURE_ALIVE_MIN -> true
-        inAppCaptureActive -> outgoingLevel >= CAPTURE_ALIVE_MIN
+        inAppCaptureActive -> outgoingLevel >= SPEECH_PROVEN_MIN
         !micProvenAlive -> captureLevel >= SPEECH_PROVEN_MIN
         else -> captureLevel > DEAD_FLOOR_MAX && outgoingLevel > DEAD_FLOOR_MAX
     }
@@ -76,7 +80,11 @@ internal object MicHealthPolicy {
         inAppCaptureActive: Boolean
     ): Boolean =
         captureLevel >= SPEECH_PROVEN_MIN ||
-            (inAppCaptureActive && outgoingLevel >= CAPTURE_ALIVE_MIN)
+            (inAppCaptureActive && outgoingLevel >= SPEECH_PROVEN_MIN)
+
+    /** True while a recent capture rebuild or fallback switch is still settling. */
+    fun isInRepairSettleWindow(nowMs: Long, lastRepairAtMs: Long): Boolean =
+        lastRepairAtMs > 0L && nowMs - lastRepairAtMs < POST_REPAIR_SETTLE_MS
 
     fun decide(
         muted: Boolean,

@@ -9,8 +9,8 @@ object CaptureSourcePolicy {
 
     /** Audio sources tried in order; indices into this list travel with the bridge. */
     val SOURCES = listOf(
+        "VOICE_COMMUNICATION",// tuned for calls (7) — matches v4.6.1 default & platform AEC/AGC
         "MIC",                // MediaRecorder.AudioSource.MIC (3)
-        "VOICE_COMMUNICATION",// tuned for calls (7)
         "VOICE_RECOGNITION",  // plain main mic, no processing (6)
         "CAMCORDER"           // rear-mic path (5)
     )

@@ -29,6 +29,16 @@ internal object LivePcm {
     /** Guard against a bogus request size; one 20 ms frame is 640 bytes. */
     const val MAX_FRAME_BYTES = 8192
 
+    /**
+     * Low-energy noise floor ceiling (~0.9% of 16-bit full scale 32767). Live v4.7.8 logs
+     * showed a dead source emitting `peak=246` (0.75%) while keeping the far end silent;
+     * treating `abs(sample) <= 300` as silent allows `CaptureSourcePolicy` to rotate sources.
+     */
+    const val SILENCE_PEAK_THRESHOLD = 300
+
+    /** Minimum PCM peak (~2.7% of full scale) before logging live speech detected. */
+    const val SPEECH_PEAK_LOG_THRESHOLD = 900
+
     /** Requested frame size in bytes, falling back to one 20 ms frame. */
     fun frameSizeBytes(requested: Long): Int =
         if (requested in 1..MAX_FRAME_BYTES.toLong()) requested.toInt() else FRAME_BYTES
@@ -40,13 +50,13 @@ internal object LivePcm {
         return samples
     }
 
-    /** True when every PCM sample is digital silence (`-1..1`), used to detect dead HAL sources. */
+    /** True when every PCM sample sits at or below the dead-HAL noise floor (`<= SILENCE_PEAK_THRESHOLD`). */
     fun isZeroAmplitudeChunk(samples: ShortArray, count: Int): Boolean {
         val limit = count.coerceAtMost(samples.size)
         if (limit <= 0) return true
         for (i in 0 until limit) {
             val v = samples[i].toInt()
-            if (v > 1 || v < -1) return false
+            if (v > SILENCE_PEAK_THRESHOLD || v < -SILENCE_PEAK_THRESHOLD) return false
         }
         return true
     }
@@ -231,7 +241,7 @@ class LiveCapturePort(
                 }
                 ring.write(byteChunk, read * 2)
 
-                if (!livePeakLogged && peak > 200) {
+                if (!livePeakLogged && peak >= LivePcm.SPEECH_PEAK_LOG_THRESHOLD) {
                     livePeakLogged = true
                     onLog(
                         "LiveCapturePort: live speech detected on source=${CaptureSourcePolicy.SOURCES[sourceIndex]} (peak=$peak)",
@@ -244,7 +254,7 @@ class LiveCapturePort(
                     silentWindows = 0
                 } else {
                     consecutiveZeroFrames++
-                    // 15 x 20ms = ~300ms of unbroken digital zeros triggers CaptureSourcePolicy.
+                    // 15 x 20ms = ~300ms at or below noise floor triggers CaptureSourcePolicy.
                     if (consecutiveZeroFrames >= 15) {
                         consecutiveZeroFrames = 0
                         val decision = CaptureSourcePolicy.decide(sourceIndex, silentWindows)
@@ -253,7 +263,7 @@ class LiveCapturePort(
                             CaptureSourcePolicy.Action.RESTART_NEXT_SOURCE -> {
                                 silentWindows = 0
                                 if (!exhaustedLogged) {
-                                    onLog("LiveCapturePort: ${decision.reason}", true)
+                                    onLog("LiveCapturePort: ${decision.reason} (peak=$peak)", true)
                                     val next = openRecorder(decision.nextSourceIndex, minBuf)
                                     if (next != null) {
                                         val (nextIdx, newRec) = next
@@ -270,6 +280,7 @@ class LiveCapturePort(
                                         try { oldRec?.release() } catch (_: Throwable) {}
                                         currentRec = newRec
                                         sourceIndex = nextIdx
+                                        livePeakLogged = false
                                     } else {
                                         exhaustedLogged = true
                                     }

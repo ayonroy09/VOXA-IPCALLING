@@ -182,6 +182,8 @@ class IncomingCallFallbackPolicyTest {
         assertEquals("Voxa", PhoneAccountRegistrationPolicy.phoneAccountLabel("Voxa", null))
         assertEquals("Voxa", PhoneAccountRegistrationPolicy.phoneAccountLabel("Voxa", "voxa"))
         assertEquals("Voxa (Personal)", PhoneAccountRegistrationPolicy.phoneAccountLabel("Voxa", "Personal"))
+        assertEquals("Voxa (Ayon Roy)", PhoneAccountRegistrationPolicy.phoneAccountLabel("Voxa", "Voxa (Ayon Roy)"))
+        assertEquals("Voxa", PhoneAccountRegistrationPolicy.phoneAccountLabel("Voxa", "Voxa (Voxa)"))
         assertEquals(
             "Voxa (Work)" to "100@pbx.example.com",
             PhoneAccountRegistrationPolicy.resolveAccountIdentity("Voxa", "Work", "100", "pbx.example.com")

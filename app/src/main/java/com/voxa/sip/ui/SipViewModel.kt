@@ -804,6 +804,7 @@ class SipViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             if (!placedViaTelecom) {
+                com.voxa.sip.service.SipService.prepareForCallAudio(getApplication())
                 val started = SipEngine.makeCall(account.id, finalUri, resolvedName)
                 if (!started) {
                     val msg = account.regStatusText.ifBlank { "Unable to place call — account not ready" }

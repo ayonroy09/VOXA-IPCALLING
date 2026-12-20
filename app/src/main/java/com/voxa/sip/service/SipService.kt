@@ -1382,7 +1382,9 @@ class SipService : Service() {
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        Log.w("SipService", "FGS timeout received (startId=$startId, type=$fgsType) — stopping service cleanly")
+        val session = SipEngine.callSession.value
+        Log.w("SipService", "FGS timeout received (startId=$startId, type=$fgsType, callState=${session?.state}) — stopping service cleanly")
+        SipLogger.log("SipService", "FGS timeout received (startId=$startId, type=$fgsType, callState=${session?.state})")
         stopSelf()
     }
 

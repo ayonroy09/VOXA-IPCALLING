@@ -87,9 +87,9 @@ fun FeaturesScreen(
 
     val features = listOf(
         FeatureGuideItem(
-            title = "Voice & Google Phone Reliability Fix",
-            badge = "New in 4.7.8",
-            description = "Made Google Phone Calling Account sync strictly idempotent so Android Telecom stops resetting \"Ask every time\" back to the default SIM, fixed background microphone FGS promotion to reopen call audio immediately on upgrade, caught 16–35 dead-HAL capture floors prior to first speech, and added audio-route settle timing during mic recovery.",
+            title = "Voice & Direct Call Stability Fix",
+            badge = "New in 4.7.9",
+            description = "Fixed inverted PJSIP call-audio level monitoring so remote pauses no longer trigger false mic rebuilds, recalibrated recovery thresholds to PJSUA2's 0–100% scale with post-rebuild settle time, improved fallback recorder source rotation (starting with VOICE_COMMUNICATION), fixed double-wrapped PhoneAccount labels and duplicate startup registrations, and hardened Direct Mode calls with an active-call Wi-Fi lock and pre-dial foreground promotion.",
             icon = Icons.Default.PauseCircle,
             accent = VoxaEmerald,
             actionLabel = "Open All Settings",

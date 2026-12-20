@@ -48,6 +48,7 @@ class SipCallDelegate(
     @Volatile private var lastObservedCaptureLevel = 0L
     private var watchdogTicks = 0
     private var lastReclaimAtMs = 0L
+    private var lastRepairAtMs = 0L
     // Last codec detected for this call — used to avoid redundant state updates.
     private var detectedCodec: String? = null
 
@@ -142,7 +143,9 @@ class SipCallDelegate(
                 micDead = micDead
             ) == true
             val reopen = {
+                lastRepairAtMs = SystemClock.elapsedRealtime()
                 SipEngine.repairCallAudio(callId, alternateCaptureDevice = alternateDevice) { outcome ->
+                    lastRepairAtMs = SystemClock.elapsedRealtime()
                     log("$tag: $outcome", false)
                 }
             }
@@ -187,7 +190,9 @@ class SipCallDelegate(
         // repeat the same reopen and moves straight to another input device.
         micRepairsDone++
         micSilentSamples = 0
-        lastReclaimAtMs = SystemClock.elapsedRealtime()
+        val now = SystemClock.elapsedRealtime()
+        lastReclaimAtMs = now
+        lastRepairAtMs = now
         log("MIC WATCHDOG: capture still dead ($lastObservedCaptureLevel, proven=$micProvenAlive) after CONFIRMED — rebuilding VoIP audio path", true)
         reclaimAndReopen(callId, alternateDevice = false, tag = "MIC REBUILD")
     }
@@ -252,20 +257,23 @@ class SipCallDelegate(
                 micSilentSamples = 0
                 return@probeCallAudioLevels
             }
+            val nowMs = SystemClock.elapsedRealtime()
+            if (MicHealthPolicy.isInRepairSettleWindow(nowMs, lastRepairAtMs)) {
+                return@probeCallAudioLevels
+            }
             // capture 1..CAPTURE_ALIVE_MIN-1 is a noise floor from a dead capture path
-            // (observed on phones whose far end hears nothing): keep escalating. A non-zero
-            // outgoing level is the same noise floor after the bridge, so it is never
-            // taken as proof that the far end hears speech.
+            // (observed on phones whose far end hears nothing): keep escalating.
             micSilentSamples++
             log(
                 "MIC HEALTH: faint capture only (capture=${levels.captureLevel}, " +
-                    "outgoing=${levels.outgoingLevel}, inApp=${SipEngine.isInAppCaptureActive}) — sample $micSilentSamples",
+                    "outgoing=${levels.outgoingLevel}, remote=${levels.remoteLevel}, " +
+                    "inApp=${SipEngine.isInAppCaptureActive}) — sample $micSilentSamples",
                 true
             )
             val decision = MicHealthPolicy.decide(
                 muted = live.isMuted,
                 callConfirmed = true,
-                confirmedForMs = SystemClock.elapsedRealtime() - confirmedAtMs,
+                confirmedForMs = nowMs - confirmedAtMs,
                 captureLevel = levels.captureLevel,
                 outgoingLevel = levels.outgoingLevel,
                 silentSamples = micSilentSamples,
@@ -279,6 +287,7 @@ class SipCallDelegate(
                     val alternate = decision.action == MicHealthPolicy.ACTION_ALT_DEVICE
                     micRepairsDone++
                     micSilentSamples = 0
+                    lastRepairAtMs = nowMs
                     log(
                         "MIC REPAIR #$micRepairsDone: ${decision.reason} " +
                             "(capture=${levels.captureLevel}, outgoing=${levels.outgoingLevel}, " +
@@ -290,6 +299,7 @@ class SipCallDelegate(
                 MicHealthPolicy.ACTION_IN_APP_CAPTURE -> {
                     micRepairsDone++
                     micSilentSamples = 0
+                    lastRepairAtMs = nowMs
                     log(
                         "MIC REPAIR #$micRepairsDone: ${decision.reason} — starting in-app capture",
                         true
@@ -320,6 +330,7 @@ class SipCallDelegate(
         micProvenAlive = false
         lastObservedCaptureLevel = 0L
         lastReclaimAtMs = 0L
+        lastRepairAtMs = 0L
         log("AUDIO WATCHDOG: started", false)
         mainHandler.post(audioWatchdog)
     }
@@ -555,9 +566,10 @@ class SipCallDelegate(
                                             return@synchronized
                                         }
                                         try {
-                                            val capRx = capMedia?.getRxLevel() ?: -1
-                                            val callTx = callMedia?.getTxLevel() ?: -1
-                                            log("LEVELS[$i]: captureRx=$capRx callTx=$callTx", false)
+                                            val capMic = capMedia?.getTxLevel() ?: -1
+                                            val callTx = callMedia?.getRxLevel() ?: -1
+                                            val callRx = callMedia?.getTxLevel() ?: -1
+                                            log("LEVELS[$i]: mic=$capMic callTx=$callTx callRx=$callRx", false)
                                         } catch (e: Throwable) {
                                             log("level sample $i failed: ${e.message}", true)
                                         }
@@ -659,6 +671,7 @@ class SipCallDelegate(
                         micGiveUpLogged = false
                         micProvenAlive = false
                         lastObservedCaptureLevel = 0L
+                        lastRepairAtMs = 0L
                         // Telecom processes setActive() over async Binder IPC; retry FGS
                         // mic promotion once settled and reopen PJSIP capture if promoted.
                         val probeCallId = currentCallId

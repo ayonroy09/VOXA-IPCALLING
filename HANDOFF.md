@@ -1,7 +1,29 @@
-# Voxa v4.7.8 — Agent Handoff Summary
+# Voxa v4.7.9 — Agent Handoff Summary
 
-**Last Verified Build:** `:app:testDebugUnitTest` (89/89 tests, 0 failures), `:app:assembleDebug`, `:app:lintDebug` — exit 0
-**Package / Version:** `com.voxa.sip` — `versionCode 478`, `versionName "4.7.8"`
+**Last Verified Build:** `:app:testDebugUnitTest` (91/91 tests, 0 failures), `:app:assembleDebug`, `:app:lintDebug` (exit 0)
+**Package / Version:** `com.voxa.sip` — `versionCode 479`, `versionName "4.7.9"`
+
+---
+
+## Session: Live `v4.7.8` Audio-Probe Inversion, Double-Label Telecom Fix & Direct-Call Lock-Screen Hardening → 4.7.9 (2026-12-20)
+
+Diagnosed from the user's live `v4.7.8` `SipLogger` trace (`18:40:08.145`–`18:41:33.442`) plus report of Direct Mode calls disconnecting on screen lock:
+
+- **Inverted PJSUA2 Signal-Level Probe & Scale Calibration (`SipEngine.kt`, `SipCallDelegate.kt`, `MicHealthPolicy.kt`):**
+  - PJSUA2's `AudioMedia.getRxLevel()` wraps `pjsua_conf_get_signal_level(id, &tx_level, NULL)` (bridge → port) and `getTxLevel()` wraps `pjsua_conf_get_signal_level(id, NULL, &rx_level)` (port → bridge) on a `0..100` percentage scale (`level * 100 / 255`).
+  - `SipEngine.probeCallAudioLevels()` had all three inverted (`captureMedia.rxLevel`, `audio.txLevel`, `audio.rxLevel`), so `capture` and `outgoing` both measured the **remote caller's voice** (`23/23, 32/32, 19/19, 21/21, 29/29, 1/1, 23/23` identically even after `captureMedia.stopTransmit(aud)` detached the mic!). Quiet remote pauses falsely triggered `MIC WATCHDOG` rebuilds and `LiveCapturePort` hijacks.
+  - Fixed `probeCallAudioLevels()` (`captureLevel = captureMedia.txLevel`, `outgoingLevel = audio.rxLevel`, `remoteLevel = audio.txLevel`) and debug media-dump labels in `SipCallDelegate.kt`.
+  - Recalibrated `MicHealthPolicy` to PJSUA2's real `0..100%` scale (`DEAD_FLOOR_MAX = 7L`, `SPEECH_PROVEN_MIN = 16L`, `CAPTURE_ALIVE_MIN = 25L`) and added `POST_REPAIR_SETTLE_MS = 2_200L` (`isInRepairSettleWindow()`) so `MIC HEALTH` no longer samples `105 ms` after `MIC REBUILD`.
+- **`LiveCapturePort` Source Order, Noise-Floor Rotation & Hangup `PJ_EINVAL` Fix (`CaptureSourcePolicy.kt`, `LiveCapturePort.kt`, `SipEngine.kt`):**
+  - Put `VOICE_COMMUNICATION` first in `CaptureSourcePolicy.SOURCES` (matching `v4.6.1`) before `MIC`, `VOICE_RECOGNITION`, and `CAMCORDER`.
+  - Raised `LivePcm.isZeroAmplitudeChunk()` dead-HAL noise-floor threshold to `SILENCE_PEAK_THRESHOLD = 300` (previously `-1..1`, so `peak=246` suppressed rotation forever), raised speech-detected log threshold to `SPEECH_PEAK_LOG_THRESHOLD = 900`, and reset `livePeakLogged` on source switches.
+  - Tracked `liveCaptureTargetCallId` and re-verified active call media before `port.stopTransmit(...)` in `stopInAppCaptureFallback()` to eliminate `[PJSIP] pjsua_conf_disconnect ... PJ_EINVAL (70004)` on hangup teardown.
+- **Double-Wrapped PhoneAccount Label & Startup Double-Registration (`PhoneAccountRegistrationPolicy.kt`, `TelecomHelper.kt`):**
+  - Fixed `TelecomHelper.registerPhoneAccount(..., activeAccount)` passing an already-resolved `"Voxa (Ayon Roy)"` into the 5-arg overload that called `phoneAccountLabel()` twice (`"Voxa (Voxa (Ayon Roy))"`). Routed through private `registerPhoneAccountResolved(...)` and made `phoneAccountLabel()` idempotent against already-wrapped labels.
+  - Cached `lastRegisteredKey` in memory (still requiring `existing != null`) so Telecom's async persistence lag between `VoxaApplication` and `SipService` at `+44 ms` stops issuing redundant `registerPhoneAccount()` broadcasts, and logged exact mismatch fields when a real update occurs.
+- **Direct-Call Screen-Lock Hardening & BT Consistency (`SipWakeLockManager.kt`, `SipService.kt`, `SipServiceNotification.kt`, `SipViewModel.kt`, `SipAudioRouter.kt`):**
+  - Verified zero lifecycle `hangup()` calls across `MainActivity`, `CallScreen`, `IncomingCallScreen`, and `SipService`. Added active-call `WifiLock` (`WIFI_MODE_FULL_LOW_LATENCY` on API 29+, `WIFI_MODE_FULL_HIGH_PERF` below API 29, released on disconnect), called `SipService.prepareForCallAudio()` before Direct Mode `SipEngine.makeCall()`, wrapped `showCallNotificationStatic()` `nm.notify()` in `try/catch` + `SipLogger.log`, logged `SipService.onTimeout()` to `SipLogger`, and aligned `SipAudioRouter.reclaimVoipCapture()` with `isBluetoothCommunicationActive()`.
+- **Verification boundary:** No Direct Mode screen-lock `SipLogger` trace or physical Android handset was available in this session; if Direct Mode still drops on screen lock on the user's phone, a live log from that call is needed to pinpoint OEM killer / RTP timeout / OS behavior.
 
 ---
 

@@ -40,8 +40,8 @@ class MicHealthPolicyTest {
 
     @Test
     fun `faint noise-floor capture with nothing transmitted is still a broken mic`() {
-        // Observed on the failing phone: capture 1..35 while the far end hears nothing.
-        val d = decide(capture = 19L, outgoing = 0L, silentSamples = 99)
+        // On PJSUA2's 0..100% scale, a faint unproven floor (8..15) is not speech proof.
+        val d = decide(capture = 10L, outgoing = 0L, silentSamples = 99)
         assertEquals(MicHealthPolicy.ACTION_RECLAIM, d.action)
     }
 
@@ -72,20 +72,32 @@ class MicHealthPolicyTest {
 
     @Test
     fun `quiet listening pause with proven live capture is never disrupted`() {
-        // After real speech has proven the mic alive, quiet pauses (capture=26, outgoing=26)
+        // After real speech has proven the mic alive, quiet pauses (capture=10, outgoing=10)
         // stay untouched so working calls never drop or chop.
-        val d = decide(capture = 26L, outgoing = 26L, silentSamples = 99, micProvenAlive = true)
+        val d = decide(capture = 10L, outgoing = 10L, silentSamples = 99, micProvenAlive = true)
         assertEquals(MicHealthPolicy.ACTION_NONE, d.action)
         assertEquals("mic alive", d.reason)
-        assertFalse(MicHealthPolicy.shouldProveMicAlive(26L, 26L, inAppCaptureActive = false))
+        assertFalse(MicHealthPolicy.shouldProveMicAlive(10L, 10L, inAppCaptureActive = false))
     }
 
     @Test
-    fun `unproven dead-HAL noise floor at 26 triggers repair instead of staying silent`() {
-        // Live log regression: dead HAL capture can emit a 16..35 floor when no speech has
-        // ever crossed SPEECH_PROVEN_MIN; until speech is proven, repair must escalate.
-        val d = decide(capture = 26L, outgoing = 26L, silentSamples = MicHealthPolicy.SILENT_SAMPLES_BEFORE_REPAIR, micProvenAlive = false)
+    fun `unproven dead-HAL noise floor at 10 triggers repair instead of staying silent`() {
+        // Dead HAL capture can emit an 8..15% floor when no speech has ever crossed
+        // SPEECH_PROVEN_MIN (16%); until speech is proven, repair must escalate.
+        val d = decide(capture = 10L, outgoing = 10L, silentSamples = MicHealthPolicy.SILENT_SAMPLES_BEFORE_REPAIR, micProvenAlive = false)
         assertEquals(MicHealthPolicy.ACTION_RECLAIM, d.action)
+    }
+
+    @Test
+    fun `post-repair settle window prevents sampling immediately after rebuild`() {
+        assertFalse(MicHealthPolicy.isInRepairSettleWindow(nowMs = 5_000L, lastRepairAtMs = 0L))
+        assertTrue(MicHealthPolicy.isInRepairSettleWindow(nowMs = 10_105L, lastRepairAtMs = 10_000L))
+        assertFalse(
+            MicHealthPolicy.isInRepairSettleWindow(
+                nowMs = 10_000L + MicHealthPolicy.POST_REPAIR_SETTLE_MS,
+                lastRepairAtMs = 10_000L
+            )
+        )
     }
 
     /**
@@ -119,15 +131,15 @@ class MicHealthPolicyTest {
     @Test
     fun `in-app capture that transmits speech keeps the call alive`() {
         // The fallback feeds the call while the device capture is detached, so here the
-        // outgoing level is independent evidence and speech on it means the mic works.
-        val d = decide(capture = 0L, outgoing = 140L, silentSamples = 99, inAppCaptureActive = true)
+        // outgoing level (audio.rxLevel, 0..100%) is independent evidence of live voice.
+        val d = decide(capture = 0L, outgoing = 24L, silentSamples = 99, inAppCaptureActive = true)
         assertEquals(MicHealthPolicy.ACTION_NONE, d.action)
     }
 
     @Test
     fun `in-app capture that transmits only a noise floor still escalates`() {
         val d = decide(
-            capture = 0L, outgoing = 26L, silentSamples = 99,
+            capture = 0L, outgoing = 10L, silentSamples = 99,
             repairsDone = 2, inAppCaptureActive = true
         )
         assertEquals(MicHealthPolicy.ACTION_GIVE_UP, d.action)

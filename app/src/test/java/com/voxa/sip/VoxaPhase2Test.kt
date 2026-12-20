@@ -382,7 +382,9 @@ class VoxaPhase2Test {
         assertTrue(LivePcm.isZeroAmplitudeChunk(ShortArray(320) { 0 }, 320))
         assertTrue(LivePcm.isZeroAmplitudeChunk(shortArrayOf(-1, 0, 1, 0), 4))
         assertTrue(LivePcm.isZeroAmplitudeChunk(shortArrayOf(50), 0))
-        assertFalse(LivePcm.isZeroAmplitudeChunk(shortArrayOf(0, 0, 25, 0), 4))
-        assertFalse(LivePcm.isZeroAmplitudeChunk(shortArrayOf(0, -120, 0), 3))
+        assertTrue(LivePcm.isZeroAmplitudeChunk(shortArrayOf(0, 0, 25, 0), 4))
+        assertTrue(LivePcm.isZeroAmplitudeChunk(shortArrayOf(0, -120, 246), 3))
+        assertFalse(LivePcm.isZeroAmplitudeChunk(shortArrayOf(0, 0, LivePcm.SILENCE_PEAK_THRESHOLD.toShort().inc(), 0), 4))
+        assertFalse(LivePcm.isZeroAmplitudeChunk(shortArrayOf(0, -1200, 0), 3))
     }
 }

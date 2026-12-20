@@ -1,6 +1,7 @@
 package com.voxa.sip.service
 
 import android.content.Context
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.PowerManager
 import android.util.Log
@@ -19,6 +20,7 @@ class SipWakeLockManager(private val context: Context) {
 
     private var burstWakeLock: PowerManager.WakeLock? = null
     private var callCpuWakeLock: PowerManager.WakeLock? = null
+    private var callWifiLock: WifiManager.WifiLock? = null
     private var proximityWakeLock: PowerManager.WakeLock? = null
     private var incomingWakeLock: PowerManager.WakeLock? = null
 
@@ -76,6 +78,28 @@ class SipWakeLockManager(private val context: Context) {
                 }
             } catch (e: Throwable) {
                 Log.w(TAG, "Failed to acquire call wake lock: ${e.message}")
+            }
+            try {
+                val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                if (wm != null) {
+                    val wifiLock = callWifiLock ?: wm.createWifiLock(
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                        } else {
+                            @Suppress("DEPRECATION")
+                            WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                        },
+                        "Voxa:wifi_call"
+                    ).apply {
+                        setReferenceCounted(false)
+                        callWifiLock = this
+                    }
+                    if (!wifiLock.isHeld) {
+                        wifiLock.acquire()
+                    }
+                }
+            } catch (e: Throwable) {
+                Log.w(TAG, "Failed to acquire call Wi-Fi lock: ${e.message}")
             }
         }
     }
@@ -142,6 +166,8 @@ class SipWakeLockManager(private val context: Context) {
         synchronized(lock) {
             try { callCpuWakeLock?.let { if (it.isHeld) it.release() } } catch (_: Throwable) {}
             callCpuWakeLock = null
+            try { callWifiLock?.let { if (it.isHeld) it.release() } } catch (_: Throwable) {}
+            callWifiLock = null
             try { incomingWakeLock?.let { if (it.isHeld) it.release() } } catch (_: Throwable) {}
             incomingWakeLock = null
             try { burstWakeLock?.let { if (it.isHeld) it.release() } } catch (_: Throwable) {}
