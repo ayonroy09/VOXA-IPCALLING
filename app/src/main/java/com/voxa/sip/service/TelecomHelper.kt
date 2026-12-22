@@ -45,6 +45,9 @@ object TelecomHelper {
     private var lastRegisteredKey: String? = null
 
     @Volatile
+    private var lastRegisteredAtMs: Long = 0L
+
+    @Volatile
     private var modeInitialized: Boolean = false
 
     @Volatile
@@ -225,6 +228,7 @@ object TelecomHelper {
             unregisterIfPresent(getSelfManagedPhoneAccountHandle(context), "SELF_MANAGED")
             lastRegisteredMode = null
             lastRegisteredKey = null
+            lastRegisteredAtMs = 0L
             return
         }
 
@@ -261,8 +265,22 @@ object TelecomHelper {
                 expectedSkipCallLogging = !syncCallLog
             ) && existing?.supportsUriScheme(PhoneAccount.SCHEME_TEL) == true &&
                 existing.supportsUriScheme(PhoneAccount.SCHEME_SIP)
-            if (existing != null && (policyUnchanged || lastRegisteredKey == registrationKey)) {
-                lastRegisteredKey = registrationKey
+            val elapsedMs = if (lastRegisteredAtMs > 0L) {
+                android.os.SystemClock.elapsedRealtime() - lastRegisteredAtMs
+            } else {
+                Long.MAX_VALUE
+            }
+            if (PhoneAccountRegistrationPolicy.shouldSkipRegistration(
+                    existingPresent = existing != null,
+                    policyUnchanged = policyUnchanged,
+                    lastRegisteredKey = lastRegisteredKey,
+                    currentKey = registrationKey,
+                    elapsedSinceLastMs = elapsedMs
+                )
+            ) {
+                if (existing != null) {
+                    lastRegisteredKey = registrationKey
+                }
                 return
             }
             if (existing != null) {
@@ -302,6 +320,7 @@ object TelecomHelper {
             try {
                 telecomManager.registerPhoneAccount(builder.build())
                 lastRegisteredKey = registrationKey
+                lastRegisteredAtMs = android.os.SystemClock.elapsedRealtime()
                 android.util.Log.i(TAG, "Registered SYSTEM_DIALER PhoneAccount: label='$displayLabel', addr='$cleanSipUri'")
                 SipLogger.log(TAG, "Registered SYSTEM_DIALER PhoneAccount: label='$displayLabel', addr='$cleanSipUri'")
             } catch (e: Exception) {
@@ -326,8 +345,22 @@ object TelecomHelper {
             ) && existing?.supportsUriScheme("voxa") == true &&
                 existing.supportsUriScheme(PhoneAccount.SCHEME_SIP) &&
                 existing.supportsUriScheme(PhoneAccount.SCHEME_TEL)
-            if (existing != null && (policyUnchanged || lastRegisteredKey == registrationKey)) {
-                lastRegisteredKey = registrationKey
+            val elapsedMs = if (lastRegisteredAtMs > 0L) {
+                android.os.SystemClock.elapsedRealtime() - lastRegisteredAtMs
+            } else {
+                Long.MAX_VALUE
+            }
+            if (PhoneAccountRegistrationPolicy.shouldSkipRegistration(
+                    existingPresent = existing != null,
+                    policyUnchanged = policyUnchanged,
+                    lastRegisteredKey = lastRegisteredKey,
+                    currentKey = registrationKey,
+                    elapsedSinceLastMs = elapsedMs
+                )
+            ) {
+                if (existing != null) {
+                    lastRegisteredKey = registrationKey
+                }
                 return
             }
 
@@ -359,6 +392,7 @@ object TelecomHelper {
             try {
                 telecomManager.registerPhoneAccount(builder.build())
                 lastRegisteredKey = registrationKey
+                lastRegisteredAtMs = android.os.SystemClock.elapsedRealtime()
                 android.util.Log.i(TAG, "Registered SELF_MANAGED PhoneAccount: label='$displayLabel'")
                 SipLogger.log(TAG, "Registered SELF_MANAGED PhoneAccount: label='$displayLabel'")
             } catch (e: Exception) {

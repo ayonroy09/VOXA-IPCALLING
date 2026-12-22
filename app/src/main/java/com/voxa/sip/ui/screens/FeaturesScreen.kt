@@ -87,9 +87,9 @@ fun FeaturesScreen(
 
     val features = listOf(
         FeatureGuideItem(
-            title = "Voice & Direct Call Stability Fix",
-            badge = "New in 4.7.9",
-            description = "Fixed inverted PJSIP call-audio level monitoring so remote pauses no longer trigger false mic rebuilds, recalibrated recovery thresholds to PJSUA2's 0–100% scale with post-rebuild settle time, improved fallback recorder source rotation (starting with VOICE_COMMUNICATION), fixed double-wrapped PhoneAccount labels and duplicate startup registrations, and hardened Direct Mode calls with an active-call Wi-Fi lock and pre-dial foreground promotion.",
+            title = "Incoming Background Call Mic Fix",
+            badge = "New in 4.8.0",
+            description = "Fixes Android 14/15 blocking microphone access when answering an incoming call in Google Phone while Voxa was in the background (via an invisible auto-closing activation gate), stops the watchdog from interrupting the phone ringer before answer, and eliminates startup double Telecom registrations.",
             icon = Icons.Default.PauseCircle,
             accent = VoxaEmerald,
             actionLabel = "Open All Settings",

@@ -1,4 +1,9 @@
-# Voxa Bug Tracker (v4.7.9)
+# Voxa Bug Tracker (v4.8.0)
+
+## Resolved (v4.8.0 Incoming Background Mic SecurityException, Ringing Watchdog & Telecom Lag)
+- [x] Android 14/15 `SecurityException` denying `startForeground(..., 132)` (`PHONE_CALL | MICROPHONE`) on incoming Google Phone calls answered while Voxa was backgrounded (leaving `SipService` stuck at `type=4` so AudioFlinger zeroed `0:Android JNI`, `VOICE_COMMUNICATION`, `MIC`, `VOICE_RECOGNITION`, and `CAMCORDER` to `peak=0` while `remote=33`) → added invisible 1×1 `CallMicGateActivity` (`Theme.Voxa.InvisibleGate`, direct launch + `300 ms` silent `fullScreenIntent` fallback, max 2/call) to grant `PROCESS_STATE_TOP` briefly, promote `4 -> 132`, and reopen PJSIP capture; kept incoming ringing on `TYPE_PHONE_CALL (4)` only and throttled repeated `SecurityException` logs
+- [x] `SipCallDelegate.audioWatchdog` starting at `EARLY (180 Ringing)` and fighting `MODE_RINGTONE (1)` 5 times + running `MIC RECLAIM #1` before Answer → restricted watchdog to `CONFIRMED` only
+- [x] `TelecomHelper` double-registering `57 ms` apart (`09:05:45.857` & `09:05:45.914`) when `getPhoneAccount()` returned `null` during async Telecom persistence → added `5 s` in-memory lag window (`PhoneAccountRegistrationPolicy.shouldSkipRegistration()`)
 
 ## Resolved (v4.7.9 Live-Log Probe Inversion, Double-Label Telecom & Direct-Call Lock-Screen Hardening)
 - [x] `SipEngine.probeCallAudioLevels()` & `SipCallDelegate` media dump reading inverted PJSUA2 signal-level directions (`captureMedia.rxLevel` & `audio.txLevel` both measured the **remote caller's voice**, showing identical `23/23, 32/32, 19/19, 21/21, 29/29, 1/1, 23/23` even after detaching `captureMedia`, falsely tripping mic rebuilds/hijacks during remote pauses) → swapped to `captureMedia.txLevel` (mic), `audio.rxLevel` (outgoing RTP), and `audio.txLevel` (remote RX)

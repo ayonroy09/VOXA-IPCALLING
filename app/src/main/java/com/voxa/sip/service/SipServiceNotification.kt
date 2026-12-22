@@ -21,9 +21,11 @@ const val NOTIF_CHANNEL_SIP = "sip_service_v1"
 const val NOTIF_CHANNEL_CALL = "incoming_call_v5"
 const val NOTIF_CHANNEL_ONGOING = "ongoing_call_v1"
 const val NOTIF_CHANNEL_MISSED = "missed_calls_v1"
+const val NOTIF_CHANNEL_MIC_GATE = "call_mic_activation_v1"
 const val NOTIF_ID_SERVICE = 1001
 const val NOTIF_ID_INCOMING = 1002
 const val NOTIF_ID_MISSED = 1003
+const val NOTIF_ID_MIC_GATE = 1004
 
 const val ACTION_ANSWER = "com.voxa.sip.ANSWER"
 const val ACTION_DECLINE = "com.voxa.sip.DECLINE"
@@ -74,6 +76,55 @@ fun createNotificationChannels(context: Context) {
             setShowBadge(true)
         }
     )
+
+    // Silent high-importance channel used exclusively for the one-shot full-screen-intent
+    // fallback if Android 14+ blocks direct CallMicGateActivity launch on answered calls.
+    nm.createNotificationChannel(
+        NotificationChannel(NOTIF_CHANNEL_MIC_GATE, "Call Audio Activation", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Enables microphone access when answering background calls"
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            setShowBadge(false)
+            setSound(null, null)
+            enableVibration(false)
+        }
+    )
+}
+
+fun postMicGateNotification(context: Context, callId: Int) {
+    try {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val gateIntent = CallMicGateActivity.createIntent(context, callId)
+        val pi = PendingIntent.getActivity(
+            context,
+            NOTIF_ID_MIC_GATE,
+            gateIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notif = NotificationCompat.Builder(context, NOTIF_CHANNEL_MIC_GATE)
+            .setSmallIcon(R.drawable.ic_notif_call)
+            .setColor(android.graphics.Color.parseColor("#2F6B4F"))
+            .setContentTitle("Voxa call audio")
+            .setContentText("Activating microphone…")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setSilent(true)
+            .setAutoCancel(true)
+            .setTimeoutAfter(2_500L)
+            .setContentIntent(pi)
+            .setFullScreenIntent(pi, true)
+            .build()
+        nm.notify(NOTIF_ID_MIC_GATE, notif)
+    } catch (e: Throwable) {
+        com.voxa.sip.util.SipLogger.log("CallMicGate", "postMicGateNotification failed: ${e.message}")
+    }
+}
+
+fun cancelMicGateNotification(context: Context) {
+    try {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.cancel(NOTIF_ID_MIC_GATE)
+    } catch (_: Throwable) {}
 }
 
 fun buildServiceNotification(context: Context): Notification {

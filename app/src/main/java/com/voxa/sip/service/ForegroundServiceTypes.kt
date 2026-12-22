@@ -58,4 +58,27 @@ object ForegroundServiceTypes {
      * no call there is nothing to protect, so the service stops as before.
      */
     fun shouldStopAfterForegroundFailure(callInProgress: Boolean): Boolean = !callInProgress
+
+    /**
+     * True while an incoming call is still ringing in the background / Google Phone.
+     * Claiming `TYPE_MICROPHONE` before the user answers triggers a WIU `SecurityException`
+     * on Android 14/15; keep `TYPE_PHONE_CALL` only until answer/confirm.
+     */
+    fun shouldUsePhoneCallOnlyWhileRinging(
+        directionIsIncoming: Boolean,
+        isSystemDialerManaged: Boolean,
+        isAppForeground: Boolean
+    ): Boolean = directionIsIncoming && (isSystemDialerManaged || !isAppForeground)
+
+    /**
+     * True when the invisible [CallMicGateActivity] should briefly run to grant
+     * `PROCESS_STATE_TOP` so `startForeground(..., PHONE_CALL | MICROPHONE)` succeeds.
+     */
+    fun shouldLaunchMicGate(
+        sdkInt: Int,
+        hasMicrophoneFgs: Boolean,
+        attemptsForCall: Int,
+        inFlight: Boolean,
+        maxAttempts: Int = 2
+    ): Boolean = sdkInt >= 34 && !hasMicrophoneFgs && !inFlight && attemptsForCall < maxAttempts
 }

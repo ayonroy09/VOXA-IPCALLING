@@ -70,4 +70,46 @@ class ForegroundServiceTypesTest {
         assertFalse(ForegroundServiceTypes.shouldStopAfterForegroundFailure(callInProgress = true))
         assertTrue(ForegroundServiceTypes.shouldStopAfterForegroundFailure(callInProgress = false))
     }
+
+    @Test
+    fun incomingRingingUsesPhoneCallOnlyWhenBackgroundedOrInGooglePhone() {
+        assertTrue(
+            ForegroundServiceTypes.shouldUsePhoneCallOnlyWhileRinging(
+                directionIsIncoming = true,
+                isSystemDialerManaged = true,
+                isAppForeground = false
+            )
+        )
+        assertTrue(
+            ForegroundServiceTypes.shouldUsePhoneCallOnlyWhileRinging(
+                directionIsIncoming = true,
+                isSystemDialerManaged = false,
+                isAppForeground = false
+            )
+        )
+        assertFalse(
+            ForegroundServiceTypes.shouldUsePhoneCallOnlyWhileRinging(
+                directionIsIncoming = true,
+                isSystemDialerManaged = false,
+                isAppForeground = true
+            )
+        )
+        assertFalse(
+            ForegroundServiceTypes.shouldUsePhoneCallOnlyWhileRinging(
+                directionIsIncoming = false,
+                isSystemDialerManaged = true,
+                isAppForeground = false
+            )
+        )
+    }
+
+    @Test
+    fun micGateLaunchesOnlyWhenApi34PlusLacksMicAndWithinRetryBudget() {
+        assertTrue(ForegroundServiceTypes.shouldLaunchMicGate(35, false, attemptsForCall = 0, inFlight = false))
+        assertTrue(ForegroundServiceTypes.shouldLaunchMicGate(34, false, attemptsForCall = 1, inFlight = false))
+        assertFalse(ForegroundServiceTypes.shouldLaunchMicGate(33, false, attemptsForCall = 0, inFlight = false))
+        assertFalse(ForegroundServiceTypes.shouldLaunchMicGate(35, true, attemptsForCall = 0, inFlight = false))
+        assertFalse(ForegroundServiceTypes.shouldLaunchMicGate(35, false, attemptsForCall = 0, inFlight = true))
+        assertFalse(ForegroundServiceTypes.shouldLaunchMicGate(35, false, attemptsForCall = 2, inFlight = false))
+    }
 }

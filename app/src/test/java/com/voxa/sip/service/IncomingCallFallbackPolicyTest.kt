@@ -241,6 +241,24 @@ class IncomingCallFallbackPolicyTest {
                 expectedSkipCallLogging = false
             )
         )
+        assertTrue(
+            PhoneAccountRegistrationPolicy.shouldSkipRegistration(
+                existingPresent = false,
+                policyUnchanged = false,
+                lastRegisteredKey = "k1",
+                currentKey = "k1",
+                elapsedSinceLastMs = 57L
+            )
+        )
+        assertFalse(
+            PhoneAccountRegistrationPolicy.shouldSkipRegistration(
+                existingPresent = false,
+                policyUnchanged = false,
+                lastRegisteredKey = "k1",
+                currentKey = "k1",
+                elapsedSinceLastMs = 6_000L
+            )
+        )
     }
 
     // ---- lock-screen alerts survive a revoked full-screen grant ----

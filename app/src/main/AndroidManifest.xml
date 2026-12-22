@@ -123,6 +123,18 @@
             android:taskAffinity=""
             android:theme="@style/Theme.Voxa.Translucent" />
 
+        <!-- Invisible 1x1 trampoline launched only when Android 14+ denies background
+             FGS TYPE_MICROPHONE promotion on an answered Google Phone / Telecom call. -->
+        <activity
+            android:name=".service.CallMicGateActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:showWhenLocked="true"
+            android:theme="@style/Theme.Voxa.InvisibleGate" />
+
         <activity-alias
             android:name=".MainActivityDefault"
             android:enabled="true"

@@ -66,6 +66,11 @@ class SipCallDelegate(
             if (!audioWatchdogActive) return
             try {
                 val session = _callSession.value
+                // Never hijack MODE_RINGTONE or run mic reclaim before the call is CONFIRMED.
+                if (session == null || session.state != CallState.CONFIRMED) {
+                    if (audioWatchdogActive) mainHandler.postDelayed(this, 700L)
+                    return
+                }
                 val drifted = audioManager.mode != AudioManager.MODE_IN_COMMUNICATION
                 val canRepair = MicHealthPolicy.shouldRepairSystemDialerCall(
                     isSystemDialerManaged = session?.isSystemDialerManaged == true,
@@ -598,7 +603,7 @@ class SipCallDelegate(
                     }
                 }
 
-                if ((newState == CallState.EARLY || newState == CallState.CONFIRMED) && !audioWatchdogActive) {
+                if (newState == CallState.CONFIRMED && !audioWatchdogActive) {
                     startAudioWatchdog()
                 }
 

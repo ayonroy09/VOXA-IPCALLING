@@ -76,4 +76,20 @@ object PhoneAccountRegistrationPolicy {
             existingAddress == expectedAddress &&
             existingSubscriptionAddress == expectedSubscriptionAddress &&
             existingSkipCallLogging == expectedSkipCallLogging
+
+    /**
+     * Skips a redundant `TelecomManager.registerPhoneAccount()` when the live account already
+     * matches, OR when Telecom has not yet finished persisting an identical registration issued
+     * within [lagWindowMs] (seen in v4.7.9 at +57 ms between VoxaApplication and SipService).
+     */
+    fun shouldSkipRegistration(
+        existingPresent: Boolean,
+        policyUnchanged: Boolean,
+        lastRegisteredKey: String?,
+        currentKey: String,
+        elapsedSinceLastMs: Long,
+        lagWindowMs: Long = 5_000L
+    ): Boolean =
+        (existingPresent && (policyUnchanged || lastRegisteredKey == currentKey)) ||
+            (lastRegisteredKey == currentKey && elapsedSinceLastMs in 0 until lagWindowMs)
 }

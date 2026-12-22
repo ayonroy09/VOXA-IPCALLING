@@ -481,6 +481,9 @@ class SipConnection(
         Log.d("SipConnection", "onAnswer(id=$callId, systemManaged=$isSystemManaged)")
         appContext?.let { SipService.prepareForCallAudio(it) }
         SipService.ensureActiveCallForegroundNow(reopenCallAudioIfPromoted = true)
+        if (!SipService.hasMicrophoneForeground() && callId >= 0) {
+            SipService.requestMicPermissionElevation(callId, "onAnswer")
+        }
         markConfirmedWithHold()
         connectionScope.launch {
             SipEngine.answerCall(callId)

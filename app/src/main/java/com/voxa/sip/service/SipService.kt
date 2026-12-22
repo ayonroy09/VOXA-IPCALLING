@@ -44,6 +44,21 @@ class SipService : Service() {
             inst.promoteCallAudioForegroundNow(reopenCallAudioIfPromoted)
         }
 
+        fun hasMicrophoneForeground(): Boolean {
+            val inst = liveInstance ?: return false
+            return ForegroundServiceTypes.allowsMicrophone(inst.lastForegroundType)
+        }
+
+        fun requestMicPermissionElevation(callId: Int, reason: String) {
+            val inst = liveInstance ?: return
+            inst.launchMicGateIfNeeded(callId, reason)
+        }
+
+        fun onMicGateResumed(callId: Int) {
+            val inst = liveInstance ?: return
+            inst.handleMicGateResumed(callId)
+        }
+
         fun startKeepAliveFromBackground(context: Context) {
             val svcIntent = Intent(context, SipService::class.java).apply {
                 action = SipPushManager.ACTION_KEEPALIVE_ALARM
@@ -153,7 +168,13 @@ class SipService : Service() {
     private var autoRecordedCallId = -1
     private var vibratedForCallId = -1
     @Volatile private var lastForegroundType = -1
+    @Volatile private var lastMicFgsDeniedAtMs = 0L
+    @Volatile private var lastMicFgsLogAtMs = 0L
+    @Volatile private var micGateCallId = -1
+    @Volatile private var micGateAttempts = 0
+    @Volatile private var micGateInFlight = false
     private val foregroundLock = Any()
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     @Volatile private var hasSeenInitialNetworkCallback = false
     private val authFailedAccounts = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val retryAttempts = java.util.concurrent.ConcurrentHashMap<String, Int>()
@@ -879,6 +900,13 @@ class SipService : Service() {
 
                     wakeLockManager.releaseWakeLock()
                     cancelIncomingNotification(this@SipService)
+                    cancelMicGateNotification(this@SipService)
+                    micGateCallId = -1
+                    micGateAttempts = 0
+                    micGateInFlight = false
+                    lastMicFgsDeniedAtMs = 0L
+                    lastMicFgsLogAtMs = 0L
+                    CallMicGateActivity.clearResumedState()
                     sessionToLog?.callId?.let { SipConnectionService.disconnectCall(it) }
                     lastWasConfirmed = false
                     callStartTime = 0
@@ -919,7 +947,16 @@ class SipService : Service() {
                                 cancelIncomingNotification(this@SipService)
                             }
                             wakeLockManager.acquireWakeLock()
-                            promoteCallAudioForegroundNow(reopenCallAudioIfPromoted = true)
+                            if (ForegroundServiceTypes.shouldUsePhoneCallOnlyWhileRinging(
+                                    directionIsIncoming = true,
+                                    isSystemDialerManaged = session.isSystemDialerManaged,
+                                    isAppForeground = com.voxa.sip.AppState.isForeground
+                                )
+                            ) {
+                                updateForegroundType(ForegroundServiceTypes.activeCallFallbackType(Build.VERSION.SDK_INT))
+                            } else {
+                                promoteCallAudioForegroundNow(reopenCallAudioIfPromoted = true)
+                            }
                         } else {
                             applyActiveCallProgress(session, stateChanged, speakerChanged)
                         }
@@ -1061,28 +1098,45 @@ class SipService : Service() {
         }
     }
 
-    internal fun promoteCallAudioForegroundNow(reopenCallAudioIfPromoted: Boolean = false) {
+    internal fun promoteCallAudioForegroundNow(
+        reopenCallAudioIfPromoted: Boolean = false,
+        bypassSecurityThrottle: Boolean = false
+    ) {
         val activeType = ForegroundServiceTypes.activeCallType(Build.VERSION.SDK_INT)
         var previousType = 0
         var currentType = 0
+        val nowMs = android.os.SystemClock.elapsedRealtime()
         synchronized(foregroundLock) {
             previousType = lastForegroundType
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && lastForegroundType == activeType) {
                 return
             }
-            try {
-                updateForegroundType(activeType)
-            } catch (e: Throwable) {
-                Log.w("SipService", "promoteCallAudioForegroundNow failed: ${e.message}")
-                SipLogger.log("SipService", "promoteCallAudioForegroundNow failed: ${e.message}")
+            if (!bypassSecurityThrottle &&
+                lastMicFgsDeniedAtMs > 0L &&
+                nowMs - lastMicFgsDeniedAtMs < 2_000L &&
+                lastForegroundType == ForegroundServiceTypes.activeCallFallbackType(Build.VERSION.SDK_INT)
+            ) {
+                currentType = lastForegroundType
+            } else {
+                try {
+                    updateForegroundType(activeType, logSecurityFailure = bypassSecurityThrottle || nowMs - lastMicFgsLogAtMs > 2_000L)
+                } catch (e: Throwable) {
+                    Log.w("SipService", "promoteCallAudioForegroundNow failed: ${e.message}")
+                    SipLogger.log("SipService", "promoteCallAudioForegroundNow failed: ${e.message}")
+                }
+                currentType = lastForegroundType
             }
-            currentType = lastForegroundType
         }
         val gainedMicrophone =
             (previousType and ForegroundServiceTypes.TYPE_MICROPHONE) == 0 &&
                 (currentType and ForegroundServiceTypes.TYPE_MICROPHONE) != 0
+        if (gainedMicrophone) {
+            lastMicFgsDeniedAtMs = 0L
+            micGateInFlight = false
+            cancelMicGateNotification(this)
+        }
+        val activeSession = SipEngine.callSession.value
         if (reopenCallAudioIfPromoted && gainedMicrophone) {
-            val activeSession = SipEngine.callSession.value
             if (activeSession != null && activeSession.callId >= 0 &&
                 activeSession.state != CallState.DISCONNECTED
             ) {
@@ -1093,6 +1147,70 @@ class SipService : Service() {
                 SipEngine.forceAudioDevicesForCall()
                 SipEngine.reconnectAudioPathForCall(activeSession.callId)
             }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            !ForegroundServiceTypes.allowsMicrophone(currentType) &&
+            !bypassSecurityThrottle &&
+            activeSession != null &&
+            activeSession.callId >= 0 &&
+            (activeSession.state == CallState.CONNECTING || activeSession.state == CallState.CONFIRMED)
+        ) {
+            launchMicGateIfNeeded(activeSession.callId, "fgs_mic_denied")
+        }
+    }
+
+    internal fun handleMicGateResumed(callId: Int) {
+        micGateInFlight = false
+        lastMicFgsDeniedAtMs = 0L
+        promoteCallAudioForegroundNow(reopenCallAudioIfPromoted = true, bypassSecurityThrottle = true)
+        SipLogger.log("SipService", "handleMicGateResumed(callId=$callId): FGS type=$lastForegroundType")
+    }
+
+    internal fun launchMicGateIfNeeded(callId: Int, reason: String) {
+        if (callId < 0) return
+        if (micGateCallId != callId) {
+            micGateCallId = callId
+            micGateAttempts = 0
+            micGateInFlight = false
+        }
+        if (!ForegroundServiceTypes.shouldLaunchMicGate(
+                sdkInt = Build.VERSION.SDK_INT,
+                hasMicrophoneFgs = ForegroundServiceTypes.allowsMicrophone(lastForegroundType),
+                attemptsForCall = micGateAttempts,
+                inFlight = micGateInFlight
+            )
+        ) {
+            return
+        }
+        micGateAttempts++
+        micGateInFlight = true
+        SipLogger.log("CallMicGate", "launching trampoline attempt #$micGateAttempts for callId=$callId (reason=$reason)")
+        mainHandler.post {
+            try {
+                startActivity(CallMicGateActivity.createIntent(this, callId))
+            } catch (e: Throwable) {
+                SipLogger.log("CallMicGate", "direct startActivity failed for callId=$callId: ${e.message}")
+            }
+            mainHandler.postDelayed({
+                val live = SipEngine.callSession.value
+                val stillActive = live != null && live.callId == callId && live.state != CallState.DISCONNECTED
+                if (!stillActive) {
+                    micGateInFlight = false
+                    cancelMicGateNotification(this)
+                    return@postDelayed
+                }
+                if (ForegroundServiceTypes.allowsMicrophone(lastForegroundType)) {
+                    micGateInFlight = false
+                    return@postDelayed
+                }
+                if (!CallMicGateActivity.hasResumedForCall(callId)) {
+                    SipLogger.log("CallMicGate", "direct launch did not resume in 300ms — posting silent full-screen gate for callId=$callId")
+                    postMicGateNotification(this, callId)
+                }
+                mainHandler.postDelayed({
+                    micGateInFlight = false
+                    cancelMicGateNotification(this)
+                }, 1_500L)
+            }, 300L)
         }
     }
 
@@ -1203,7 +1321,7 @@ class SipService : Service() {
         }
     }
 
-    private fun updateForegroundType(type: Int) {
+    private fun updateForegroundType(type: Int, logSecurityFailure: Boolean = true) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             synchronized(foregroundLock) {
                 if (lastForegroundType == type) return
@@ -1220,13 +1338,26 @@ class SipService : Service() {
                         startForeground(NOTIF_ID_SERVICE, notification, type)
                     }
                     lastForegroundType = type
+                    lastMicFgsDeniedAtMs = 0L
                     SipLogger.log("SipService", "FGS updated to type=$type")
                 } catch (e: Exception) {
                     Log.w("SipService", "Failed to update FGS type to $type: ${e.message}")
-                    SipLogger.log(
-                        "SipService",
-                        "FGS update to type=$type failed (${e.javaClass.simpleName}: ${e.message})"
-                    )
+                    if (e is SecurityException && ForegroundServiceTypes.allowsMicrophone(type)) {
+                        val nowMs = android.os.SystemClock.elapsedRealtime()
+                        lastMicFgsDeniedAtMs = nowMs
+                        if (logSecurityFailure) {
+                            lastMicFgsLogAtMs = nowMs
+                            SipLogger.log(
+                                "SipService",
+                                "FGS update to type=$type failed (${e.javaClass.simpleName}: ${e.message})"
+                            )
+                        }
+                    } else {
+                        SipLogger.log(
+                            "SipService",
+                            "FGS update to type=$type failed (${e.javaClass.simpleName}: ${e.message})"
+                        )
+                    }
                     if (type == ForegroundServiceTypes.activeCallType(Build.VERSION.SDK_INT)) {
                         val fallback = ForegroundServiceTypes.activeCallFallbackType(Build.VERSION.SDK_INT)
                         if (fallback != 0 && fallback != type && lastForegroundType != fallback) {

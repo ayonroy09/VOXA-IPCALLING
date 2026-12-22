@@ -1,7 +1,22 @@
-# Voxa v4.7.9 — Agent Handoff Summary
+# Voxa v4.8.0 — Agent Handoff Summary
 
-**Last Verified Build:** `:app:testDebugUnitTest` (91/91 tests, 0 failures), `:app:assembleDebug`, `:app:lintDebug` (exit 0)
-**Package / Version:** `com.voxa.sip` — `versionCode 479`, `versionName "4.7.9"`
+**Last Verified Build:** `:app:testDebugUnitTest` (93/93 tests, 0 failures), `:app:assembleDebug`, `:app:lintDebug` (exit 0)
+**Package / Version:** `com.voxa.sip` — `versionCode 480`, `versionName "4.8.0"`
+
+---
+
+## Session: Incoming Background Mic `SecurityException`, Ringing Watchdog Hijack & Async-Null Telecom Registration → 4.8.0 (2026-12-22)
+
+Diagnosed from the user's live `v4.7.9` incoming Google Phone trace (`09:05:45.817`–`09:24:19.538`):
+
+- **Root Cause 1 — Android 14/15 `SecurityException` denying `type=132` (`PHONE_CALL | MICROPHONE`) on background incoming calls (`CallMicGateActivity.kt`, `SipService.kt`, `SipConnectionService.kt`, `SipServiceNotification.kt`, `ForegroundServiceTypes.kt`, `AndroidManifest.xml`, `themes.xml`):**
+  - `SipService` had been running as `specialUse (1073741824)` for 18 min when the incoming SIP call arrived. Every attempt to call `startForeground(..., 132)` threw `SecurityException` (`must be in the eligible state/exemptions to access the foreground only permission`) **11 times** (`09:23:58.005`–`09:24:02.008`), keeping `SipService` stuck at `type=4` (`PHONE_CALL`). Without `TYPE_MICROPHONE (128)`, Android 15 AudioFlinger zeroed **all 4** `AudioRecord` sources (`VOICE_COMMUNICATION`, `MIC`, `VOICE_RECOGNITION`, `CAMCORDER` all read `peak=0`), while `remote=33` confirmed the caller spoke normally.
+  - Added invisible 1×1 px, zero-dim, non-touchable, auto-finishing `CallMicGateActivity` (`Theme.Voxa.InvisibleGate`, `showWhenLocked="true"`, `noHistory="true"`). Launched only when `type=132` is denied on an answered/connecting/confirmed call (max 2 attempts per call, direct launch first + `300 ms` silent one-shot `fullScreenIntent` fallback on `call_mic_activation_v1`), granting `PROCESS_STATE_TOP` briefly (~20–50 ms) so `4 -> 132` succeeds and immediately reopens PJSIP capture.
+  - Kept background/Google Phone ringing on `TYPE_PHONE_CALL (4)` only (`shouldUsePhoneCallOnlyWhileRinging()`) and throttled repeated `SecurityException` logs to 1 per `2 s`.
+- **Root Cause 2 — `audioWatchdog` hijacking `MODE_RINGTONE` before answer (`SipCallDelegate.kt`):**
+  - Watchdog started on `EARLY (180 Ringing)`, flipped `MODE_RINGTONE (1)` → `MODE_IN_COMMUNICATION (3)` 5 times, and triggered `MIC RECLAIM #1` before the user tapped Answer. Now starts only on `CONFIRMED` and ignores non-`CONFIRMED` states.
+- **Root Cause 3 — Async-null Telecom double-registration (`PhoneAccountRegistrationPolicy.kt`, `TelecomHelper.kt`):**
+  - `v4.7.9` fixed the double-wrapped label (`'Voxa (Ayon Roy)'`) but still registered twice `57 ms` apart (`09:05:45.857` & `09:05:45.914`) because `getPhoneAccount()` returned `null` before Telecom finished persisting the first call. Added a `5 s` lag window (`shouldSkipRegistration()`).
 
 ---
 
